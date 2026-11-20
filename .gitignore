@@ -1,0 +1,51 @@
+# Dependencies
+/frontend/node_modules/
+
+# Build outputs
+dist/
+build/
+/frontend/dist/
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.venv/
+/backend/.venv/
+
+# uv
+.uv/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+/backend/.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Docker volumes (local)
+postgres-data/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3

@@ -175,7 +175,7 @@ def test_trade_and_replay_round_trip() -> None:
         TradeCompleted(
             source='human',
             player_a='alice',
-            player_b='fable',
+            player_b='bob',
             a_gives=TradeSide(squares=[3]),
             b_gives=TradeSide(cash=120),
         ),
@@ -184,5 +184,5 @@ def test_trade_and_replay_round_trip() -> None:
     assert b'"playerA":"alice"' in log[3]  # camelCase on disk
     state = replay(EVENT_ADAPTER.validate_json(line) for line in log)
     assert state is not None
-    assert state.properties[3].owner == 'fable'
-    assert cash(state) == {'alice': 1560, 'bob': 1500, 'fable': 1380}
+    assert state.properties[3].owner == 'bob'
+    assert cash(state) == {'alice': 1560, 'bob': 1380, 'fable': 1500}

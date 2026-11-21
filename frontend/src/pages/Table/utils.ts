@@ -1,17 +1,22 @@
+import type { PointerEvent } from 'react';
+
 import type {
   BanterLine,
   EventChange,
   GameEvent,
+  GameState,
   LogEntry,
   MetricRecord,
+  NewGameSetup,
   Player,
   PropertyState,
   Proposal,
   StateUpdatedEvent,
+  TradeSide,
 } from '../../types/game';
 import { BOARD } from './board';
 import { GROUP_ORDER, PLAYER_COLORS, SPOKEN, VOICE_COMMANDS } from './constants';
-import type { BanterChapter, PropertyGroupData, VoiceCommand } from './types';
+import type { BanterChapter, NewGameForm, PropertyGroupData, VoiceCommand } from './types';
 
 const EURO = new Intl.NumberFormat('de-DE', {
   style: 'currency',
@@ -133,6 +138,45 @@ export function groupBanterByTurn(lines: BanterLine[]): BanterChapter[] {
 export const isStateUpdate = (event: GameEvent): event is StateUpdatedEvent =>
   event.type === 'state_updated';
 
+export const isFableReply = (event: GameEvent): boolean => event.type === 'fable_replied';
+
+/** What Fable said last in static mode, or null. */
+export const latestFableSpeech = (log: LogEntry[]): string | null =>
+  [...log].reverse().find((entry) => isFableReply(entry.event))?.event.summary || null;
+
+/** "200 €, Badstraße, 1 jail card" or "nothing". */
+export function describeTradeSide(side: TradeSide): string {
+  const parts = [
+    side.cash ? formatEuro(side.cash) : '',
+    ...side.squares.map(squareName),
+    side.jailCards ? `${side.jailCards} jail card(s)` : '',
+  ];
+  return parts.filter(Boolean).join(', ') || 'nothing';
+}
+
+/** What the table is waiting for: a buy, an auction bid or a trade answer. */
+export function describeWaiting(state: GameState): string[] {
+  const { pending, offer, players } = state;
+  const waiting: string[] = [];
+  if (pending?.kind === 'buy') {
+    waiting.push(
+      `${playerName(pending.player ?? '', players)} to buy or decline ${squareName(pending.square)}`
+    );
+  } else if (pending) {
+    const high = pending.bidder
+      ? `${formatEuro(pending.bid)} by ${playerName(pending.bidder, players)}`
+      : 'no bids yet';
+    waiting.push(`auction of ${squareName(pending.square)} (${high})`);
+  }
+  if (offer) {
+    waiting.push(
+      `${playerName(offer.partner, players)} to answer ${playerName(offer.player, players)}'s offer: ` +
+        `${describeTradeSide(offer.gives)} for ${describeTradeSide(offer.gets)}`
+    );
+  }
+  return waiting;
+}
+
 /** Fable's newest update still in the log, for the dynamic-mode reply card. */
 export function latestFableUpdate(log: LogEntry[]): LogEntry | undefined {
   return [...log].reverse().find((entry) => isStateUpdate(entry.event));
@@ -153,7 +197,7 @@ export function describeMetric(metric: MetricRecord): string {
   const input = (metric.inputTokens ?? 0) + (metric.cacheReadTokens ?? 0);
   const tries = metric.attempts === 1 ? '1 try' : `${metric.attempts ?? 0} tries`;
   return [
-    metric.mode,
+    metric.kind === 'decision' ? 'fable decision' : metric.mode,
     seconds(metric.latencyMs),
     tries,
     `${tokens(input)} in / ${tokens(metric.outputTokens)} out`,
@@ -170,3 +214,55 @@ export function summarizeMetrics(metrics: MetricRecord[]): string {
   const failed = phrases.filter((m) => m.outcome === 'failed' || m.outcome === 'problem');
   return `${phrases.length} phrases · avg ${seconds(total / phrases.length)} · ${failed.length} failed · ${undos} undos`;
 }
+
+export const clamp = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), max);
+
+/** Pointer position in % of an element's box. */
+export const pointerPercent = (event: { clientX: number; clientY: number }, element: Element) => {
+  const rect = element.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * 100,
+    y: ((event.clientY - rect.top) / rect.height) * 100,
+  };
+};
+
+/** Pointer handlers that capture the pointer on press and report moves until release. */
+export const dragHandlers = (onMove: (event: PointerEvent<HTMLElement>) => void) => ({
+  onPointerDown: (event: PointerEvent<HTMLElement>) => {
+    event.preventDefault(); // no text selection while dragging
+    event.stopPropagation(); // a handle inside a divider shouldn't also drag the divider
+    event.currentTarget.setPointerCapture(event.pointerId);
+  },
+  onPointerMove: (event: PointerEvent<HTMLElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) onMove(event);
+  },
+});
+
+/** The new-game form for the current game: same players, Fable and rules. */
+export const formFromState = (state: GameState): NewGameForm => ({
+  players: state.players.map((player) => player.name),
+  fable: Math.max(
+    state.players.findIndex((player) => player.isFable),
+    0
+  ),
+  rules: state.rules,
+});
+
+/** Matches the backend's player ids: names must differ in their letters and digits. */
+const nameKey = (name: string, index: number) =>
+  name.toLowerCase().replace(/[^a-z0-9]/g, '') || `p${index + 1}`;
+
+/** Why the form can't start a game, or null. */
+export function setupProblem(form: NewGameForm): string | null {
+  const names = form.players.map((name) => name.trim());
+  if (names.some((name) => !name)) return 'Every player needs a name';
+  if (new Set(names.map(nameKey)).size !== names.length) return 'Player names must differ';
+  return null;
+}
+
+export const setupFromForm = (form: NewGameForm): NewGameSetup => ({
+  players: form.players.map((name) => name.trim()),
+  fable: form.players[form.fable].trim(),
+  rules: form.rules,
+});

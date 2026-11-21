@@ -25,11 +25,19 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
         _request: Request,
-        _exception: RequestValidationError,
+        exception: RequestValidationError,
     ) -> JSONResponse:
+        errors = exception.errors()
+        first = errors[0] if errors else {}
+        where = '.'.join(str(part) for part in first.get('loc', ())[1:])
+        reason = str(first.get('msg', 'Invalid request payload'))
+        reason = reason.removeprefix('Value error, ')
         return JSONResponse(
             status_code=400,
-            content={'error': 'Validation error', 'message': 'Invalid request payload'},
+            content={
+                'error': 'Validation error',
+                'message': f'{where}: {reason}' if where else reason,
+            },
         )
 
     @app.exception_handler(Exception)

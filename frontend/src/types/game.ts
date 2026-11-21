@@ -37,6 +37,13 @@ export interface HouseRules {
   bankHotels: number;
 }
 
+/** Options for a new game: names in turn order, which one is Fable, and the house rules. */
+export interface NewGameSetup {
+  players: string[];
+  fable: string;
+  rules: HouseRules;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -67,6 +74,23 @@ export interface Pending {
   kind: 'buy' | 'auction';
   square: number;
   player: string | null;
+  /** Auctions: highest bid so far and who made it. */
+  bid: number;
+  bidder: string | null;
+}
+
+export interface TradeSide {
+  cash: number;
+  squares: number[];
+  jailCards: number;
+}
+
+/** An open offer from `player` to `partner`, waiting for the partner's answer. */
+export interface TradeOffer {
+  player: string;
+  partner: string;
+  gives: TradeSide;
+  gets: TradeSide;
 }
 
 export interface GameState {
@@ -81,6 +105,7 @@ export interface GameState {
   doublesCount: number;
   lastRoll: [number, number] | null;
   pending: Pending | null;
+  offer: TradeOffer | null;
   fableNotes: string;
   mode: GameMode;
 }
@@ -120,6 +145,8 @@ export interface GameSnapshot {
   state: GameState;
   log: LogEntry[];
   banter: BanterLine[];
+  /** Static mode: the decision waiting for Fable, or null. */
+  fableDecision: string | null;
 }
 
 export interface Step {
@@ -143,10 +170,10 @@ export interface StateUpdatedEvent extends GameEvent {
   notes: string | null;
 }
 
-/** One line of the metrics log: a phrase (either mode) or an undo. */
+/** One line of the metrics log: a phrase (either mode), a Fable decision or an undo. */
 export interface MetricRecord {
   at: string;
-  kind: 'phrase' | 'undo';
+  kind: 'phrase' | 'decision' | 'undo';
   mode: GameMode;
   model?: string;
   transcript?: string | null;

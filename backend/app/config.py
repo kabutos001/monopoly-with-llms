@@ -32,7 +32,9 @@ class Settings:
 
         # ElevenLabs voice (same setup as the hackathon_syn project)
         self.elevenlabs_api_key = os.getenv('ELEVENLABS_API_KEY')
-        self.elevenlabs_voice_id = os.getenv('ELEVENLABS_VOICE_ID', '')
+        self.elevenlabs_voice_id = os.getenv(
+            'ELEVENLABS_VOICE_ID', 'N2lVS1w4EtoT3dr4eOWO'
+        )
         self.elevenlabs_stt_model = os.getenv('ELEVENLABS_STT_MODEL', 'scribe_v1')
         self.elevenlabs_stt_language = os.getenv('ELEVENLABS_STT_LANGUAGE')
         self.elevenlabs_tts_model = os.getenv(

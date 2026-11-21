@@ -20,8 +20,8 @@ from .game.events import (
     PropertyBought,
     TurnEnded,
 )
-from .game.reducer import IllegalEvent, apply_with_changes
-from .game.state import EventChange, GameState
+from .game.reducer import IllegalEvent, apply_with_changes, replay
+from .game.state import EventChange, GameState, HouseRules
 
 logger = logging.getLogger(__name__)
 
@@ -46,17 +46,28 @@ class BanterLine(CamelModel):
 DEFAULT_PLAYERS = ['Alice', 'Bob', 'Fable']
 
 
-def new_game_events(names: list[str]) -> list[GameEvent]:
-    """A fresh game. Names in turn order; the player called Fable is the AI."""
+def player_id(name: str, index: int) -> str:
+    """A stable id from a name: lowercase letters and digits."""
+    return re.sub(r'[^a-z0-9]', '', name.lower()) or f'p{index}'
+
+
+def new_game_events(
+    names: list[str], fable: str | None = None, rules: HouseRules | None = None
+) -> list[GameEvent]:
+    """A fresh game. Names in turn order; `fable` names the AI (default: "Fable")."""
+    fable = (fable or 'Fable').lower()
     players = [
-        NewPlayer(
-            id=re.sub(r'[^a-z0-9]', '', name.lower()) or f'p{index}',
-            name=name,
-            is_fable=name.lower() == 'fable',
-        )
+        NewPlayer(id=player_id(name, index), name=name, is_fable=name.lower() == fable)
         for index, name in enumerate(names, start=1)
     ]
-    return [GameStarted(source='human', summary='Neues Spiel', players=players)]
+    return [
+        GameStarted(
+            source='human',
+            summary='Neues Spiel',
+            players=players,
+            rules=rules or HouseRules(),
+        )
+    ]
 
 
 def debug_events() -> list[GameEvent]:
@@ -159,13 +170,17 @@ class GameStore:
                 raise
             return self.entries[previous_count:]
 
-    def undo(self) -> LogEntry:
-        """Drop the last event and replay. The game start can't be undone."""
+    def undo(self, event_id: int | None = None) -> list[LogEntry]:
+        """Drop event `event_id` (default: the last) and all after it, then replay.
+
+        The game start can't be undone.
+        """
         with self.lock:
-            if len(self.entries) <= 1:
+            keep = len(self.entries) - 1 if event_id is None else event_id - 1
+            if not 1 <= keep < len(self.entries):
                 raise IllegalEvent('Nothing to undo')
-            removed = self.entries[-1]
-            self._replay([e.event for e in self.entries[:-1]])
+            removed = self.entries[keep:]
+            self._replay([e.event for e in self.entries[:keep]])
             self._rewrite()
             return removed
 
@@ -192,8 +207,13 @@ class GameStore:
             with self.metrics_path.open('a', encoding='utf-8') as file:
                 file.write(json.dumps(record, ensure_ascii=False) + '\n')
 
-    def reset(self, names: list[str] | None = None, debug: bool = False) -> None:
-        """Archive the current game, banter and metrics, then start a new game."""
+    def reset(self, events: list[GameEvent] | None = None) -> None:
+        """Archive the current game, banter and metrics, then start `events`.
+
+        Raises IllegalEvent before archiving anything if `events` don't replay.
+        """
+        events = events or new_game_events(DEFAULT_PLAYERS)
+        replay(events)
         with self.lock:
             stamp = datetime.now(UTC).strftime(
                 '%Y%m%d-%H%M%S-%f'
@@ -202,9 +222,6 @@ class GameStore:
                 if path.exists():
                     path.rename(path.with_name(f'{path.stem}-{stamp}.jsonl'))
             self.banter, self.metrics = [], []
-            events = (
-                debug_events() if debug else new_game_events(names or DEFAULT_PLAYERS)
-            )
             self._replay(events)
             self._rewrite()
             logger.info('Started a new game at %s', self.path)

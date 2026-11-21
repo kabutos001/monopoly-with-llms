@@ -1,5 +1,5 @@
 import type { ColorGroup, EventSource, GameMode, TurnPhase } from '../../types/game';
-import type { LogTab, Status, VoiceCommand } from './types';
+import type { Axis, LogTab, RuleKey, Status, VoiceCommand } from './types';
 
 export const GROUP_ORDER: ColorGroup[] = [
   'brown',
@@ -113,3 +113,31 @@ export const METRICS_POLL_MS = 5_000;
 // A tiny silent WAV; playing it during a click unlocks later audio playback (Safari).
 export const SILENT_WAV =
   'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+
+export const LAYOUT_KEY = 'table-layout';
+export const DEFAULT_LAYOUT = { left: 28, right: 28, top: 50 }; // ≈ 1fr / 1.6fr / 1fr
+export const MIN_PANE = 12; // percent
+
+export const DIVIDER_CLASS: Record<Axis, string> = {
+  x: 'w-4 cursor-col-resize',
+  y: 'h-4 cursor-row-resize',
+};
+
+export const GRIP_CLASS: Record<Axis, string> = {
+  x: 'h-10 w-1',
+  y: 'h-1 w-10',
+};
+
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 8;
+
+/** House rules editable in the new-game dialog; bank stock keeps its default. */
+export const RULE_LABEL: Partial<Record<RuleKey, string>> = {
+  startingCash: 'Starting cash (€)',
+  goSalary: 'GO salary (€)',
+  doubleSalaryOnGo: 'Double salary landing on GO',
+  freeParkingPot: 'Free Parking pot',
+  auctions: 'Auctions',
+  jailFine: 'Jail fine (€)',
+  maxJailTurns: 'Tries to roll out of jail',
+};

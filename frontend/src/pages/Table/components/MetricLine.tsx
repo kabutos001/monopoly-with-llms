@@ -22,6 +22,9 @@ const MetricLine: FC<MetricLineProperties> = ({ metric }) => {
           {metric.question && ` · asked: ${metric.question}`}
         </div>
       )}
+      {metric.kind === 'decision' && metric.events && (
+        <div className="pl-4 text-stone-500">{metric.events.join(', ')}</div>
+      )}
       {failed && metric.problem && <div className="pl-4 text-red-700">{metric.problem}</div>}
       {metric.invariantProblems && (
         <div className="pl-4 text-amber-700">checker: {metric.invariantProblems}</div>

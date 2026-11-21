@@ -3,6 +3,8 @@ import type {
   ColorGroup,
   GameMode,
   GameSnapshot,
+  HouseRules,
+  NewGameSetup,
   PropertyState,
   Proposal,
 } from '../../types/game';
@@ -11,6 +13,9 @@ export interface GameActions {
   confirm: () => void;
   reject: () => void;
   undoLast: () => void;
+  undoTo: (eventId: number) => void;
+  askFable: () => void;
+  reset: (setup: NewGameSetup) => void;
   startTalking: () => void;
   stopTalking: () => void;
   submitPhrase: (phrase: string) => void;
@@ -43,7 +48,7 @@ export type TableAction =
   | { type: 'GAME_LOADED'; game: GameSnapshot }
   | { type: 'BANTER_ADDED'; lines: BanterLine[] }
   | { type: 'PROPOSAL_SET'; proposal: Proposal | null }
-  | { type: 'TRANSCRIPT_SET'; transcript: string }
+  | { type: 'TRANSCRIPT_SET'; transcript: string | null }
   | { type: 'STATUS_SET'; status: Status }
   | { type: 'TALKING_SET'; talking: boolean }
   | { type: 'ERROR_SET'; error: string | null }
@@ -67,3 +72,30 @@ export interface BanterChapter {
 export type VoiceCommand = 'confirm' | 'reject' | 'undo';
 
 export type LogTab = 'events' | 'metrics';
+
+export type Axis = 'x' | 'y';
+
+/** The new-game dialog's form. `fable` is the index of the AI player. */
+export interface NewGameForm {
+  players: string[];
+  fable: number;
+  rules: HouseRules;
+}
+
+export type RuleKey = keyof HouseRules;
+
+export type NewGameAction =
+  | { type: 'FORM_LOADED'; form: NewGameForm }
+  | { type: 'NAME_SET'; index: number; name: string }
+  | { type: 'PLAYER_ADDED' }
+  | { type: 'PLAYER_REMOVED'; index: number }
+  | { type: 'PLAYER_MOVED'; index: number; by: -1 | 1 }
+  | { type: 'FABLE_SET'; index: number }
+  | { type: 'RULE_SET'; key: RuleKey; value: number | boolean };
+
+/** Pane sizes in percent: left and right column widths, event log height in the right column. */
+export interface Layout {
+  left: number;
+  right: number;
+  top: number;
+}

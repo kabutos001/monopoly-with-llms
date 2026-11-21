@@ -2,7 +2,7 @@ import type { FC } from 'react';
 
 import type { GameSnapshot } from '../../../types/game';
 import type { GameActions, TableState } from '../types';
-import { latestFableUpdate } from '../utils';
+import { latestFableSpeech, latestFableUpdate } from '../utils';
 import BanterToggle from './BanterToggle';
 import FableReplyCard from './FableReplyCard';
 import FableStatus from './FableStatus';
@@ -10,6 +10,7 @@ import ModeToggle from './ModeToggle';
 import PhraseInput from './PhraseInput';
 import PushToTalkButton from './PushToTalkButton';
 import ReadbackCard from './ReadbackCard';
+import ResetButton from './ResetButton';
 import TurnHeader from './TurnHeader';
 import UndoButton from './UndoButton';
 import VoiceStatus from './VoiceStatus';
@@ -49,11 +50,19 @@ const TurnConsole: FC<TurnConsoleProperties> = ({ game, table, actions }) => {
       />
       <VoiceStatus table={table} />
       <PhraseInput disabled={loading} onSubmit={actions.submitPhrase} />
-      <FableStatus mode={state.mode} thinking={table.status === 'thinking'} />
+      <FableStatus
+        mode={state.mode}
+        thinking={table.status === 'thinking'}
+        decision={game.fableDecision}
+        lastSpeech={latestFableSpeech(game.log)}
+        disabled={busy}
+        onAsk={actions.askFable}
+      />
       <div className="mt-auto flex flex-wrap items-center justify-center gap-4">
         <ModeToggle mode={state.mode} disabled={busy} onSwitch={actions.switchMode} />
         <BanterToggle on={table.banterOn} onToggle={actions.toggleBanter} />
         <UndoButton lastEntry={game.log.at(-1)} disabled={busy} onUndo={actions.undoLast} />
+        <ResetButton state={state} disabled={busy} onReset={actions.reset} />
       </div>
     </section>
   );

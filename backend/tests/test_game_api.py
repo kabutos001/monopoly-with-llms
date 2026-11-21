@@ -164,6 +164,33 @@ def test_next_expected() -> None:
     assert next_expected(after) == 'Bob buys Seestraße or declines'
 
 
+def test_reset_with_setup(client: TestClient) -> None:
+    body = {
+        'players': [' Anna ', 'Robo', 'Ben'],
+        'fable': 'robo',
+        'rules': {'startingCash': 2000, 'freeParkingPot': True},
+    }
+    state = client.post('/api/game/reset', json=body).json()['data']['state']
+    assert [p['name'] for p in state['players']] == ['Anna', 'Robo', 'Ben']
+    assert [p['isFable'] for p in state['players']] == [False, True, False]
+    assert state['players'][0]['cash'] == 2000 and state['rules']['freeParkingPot']
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        {'players': ['Anna', 'anna!']},
+        {'players': ['Anna', 'Ben'], 'fable': 'Robo'},
+        {'players': ['Anna', ' ']},
+        {'players': ['Anna', 'Ben'], 'rules': {'startingCash': -1}},
+    ],
+)
+def test_reset_rejects_bad_setup(client: TestClient, body: dict) -> None:
+    before = store.state
+    assert client.post('/api/game/reset', json=body).status_code == 400
+    assert store.state == before  # nothing archived or replaced
+
+
 def test_reset_with_players(client: TestClient) -> None:
     body = {'players': ['Julius', 'Anna', 'Fable']}
     state = client.post('/api/game/reset', json=body).json()['data']['state']

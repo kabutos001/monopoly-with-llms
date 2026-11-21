@@ -12,9 +12,10 @@ import Panel from './Panel';
 interface EventLogProperties {
   log: LogEntry[];
   players: Player[];
+  onUndoTo: (eventId: number) => void;
 }
 
-const EventLog: FC<EventLogProperties> = ({ log, players }) => {
+const EventLog: FC<EventLogProperties> = ({ log, players, onUndoTo }) => {
   const [tab, setTab] = useState<LogTab>('events');
   const metrics = useMetrics(tab === 'metrics');
   const count = tab === 'events' ? log.length : metrics.length;
@@ -25,7 +26,7 @@ const EventLog: FC<EventLogProperties> = ({ log, players }) => {
       {tab === 'events' ? (
         <ol className="flex flex-col gap-1.5 font-mono text-sm">
           {log.map((entry) => (
-            <EventLine key={entry.event.id} entry={entry} players={players} />
+            <EventLine key={entry.event.id} entry={entry} players={players} onUndoTo={onUndoTo} />
           ))}
         </ol>
       ) : (

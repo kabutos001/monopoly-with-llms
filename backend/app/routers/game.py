@@ -2,24 +2,32 @@
 
 Static mode: Haiku proposes events, the table confirms, the reducer applies them.
 Dynamic mode: Fable reads each phrase and its update is applied straight away.
+In static mode Fable plays too: `fableDecision` says when a decision waits for it.
 """
 
 import asyncio
 import time
 from datetime import UTC, datetime
+from typing import Annotated
 
 import anthropic
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
-from pydantic import Field
+from pydantic import Field, StringConstraints, model_validator
 
-from .. import fable
+from .. import decide, fable
 from ..config import settings
 from ..game.base import CamelModel
 from ..game.checker import InvariantViolation, check_invariants
 from ..game.events import GameEvent, ModeSwitched
 from ..game.reducer import IllegalEvent
-from ..game.state import GameState, Mode
-from ..game_store import store
+from ..game.state import GameState, HouseRules, Mode
+from ..game_store import (
+    DEFAULT_PLAYERS,
+    debug_events,
+    new_game_events,
+    player_id,
+    store,
+)
 from ..haiku import MODEL, propose
 from .voice import speaker_lines, transcribe
 
@@ -30,16 +38,44 @@ fable_lock = asyncio.Lock()
 
 
 class ResetRequest(CamelModel):
-    """New game options. Players in turn order; the one called Fable is the AI."""
+    """New game options. Players in turn order; `fable` names the AI player."""
 
-    players: list[str] | None = Field(default=None, min_length=2, max_length=8)
+    players: (
+        list[
+            Annotated[
+                str,
+                StringConstraints(strip_whitespace=True, min_length=1, max_length=30),
+            ]
+        ]
+        | None
+    ) = Field(default=None, min_length=2, max_length=8)
+    fable: str | None = None  # default: the player called Fable
+    rules: HouseRules | None = None  # default: the official rules
     debug: bool = False  # start the seeded debug game instead
+
+    @model_validator(mode='after')
+    def names_fit(self) -> 'ResetRequest':
+        """Player ids come from names, so names must differ in letters and digits."""
+        names = self.players or []
+        ids = [player_id(name, index) for index, name in enumerate(names, start=1)]
+        if len(set(ids)) != len(ids):
+            raise ValueError('Player names must differ')
+        lowered = [name.lower() for name in names]
+        if self.fable and self.fable.strip().lower() not in lowered:
+            raise ValueError(f'{self.fable} is not one of the players')
+        return self
 
 
 class PhraseRequest(CamelModel):
     """A phrase spoken (or typed) while the button was held."""
 
     text: str = Field(min_length=1, max_length=500)
+
+
+class UndoRequest(CamelModel):
+    """Rewind to before this event (default: the last one)."""
+
+    event_id: int | None = None
 
 
 class ModeRequest(CamelModel):
@@ -55,9 +91,10 @@ def current_state() -> GameState:
 
 
 def snapshot() -> dict:
-    """State, full log and banter, as JSON-ready dicts."""
+    """State, full log, banter and Fable's waiting decision, as JSON-ready dicts."""
     return {
         'state': current_state().model_dump(mode='json'),
+        'fableDecision': decide.decision(current_state(), store.entries),
         'log': [entry.model_dump(mode='json') for entry in store.entries],
         'banter': [line.model_dump(mode='json') for line in store.banter],
     }
@@ -188,6 +225,53 @@ async def create_update(payload: PhraseRequest) -> dict:
     }
 
 
+@router.post('/fable', status_code=status.HTTP_201_CREATED)
+async def create_fable_decision() -> dict:
+    """Static mode: Fable makes the decision waiting for it; its actions apply."""
+    async with fable_lock:
+        require_mode('static')
+        ask = decide.decision(current_state(), store.entries)
+        if ask is None:
+            return {
+                'data': {'entries': [], **snapshot()},
+                'message': 'Nothing to decide',
+            }
+        start = time.perf_counter()
+        metric = {'kind': 'decision', 'mode': 'static', 'model': settings.fable_model}
+        try:
+            events, usage = await decide.decide(
+                ask, current_state(), store.entries, store.banter
+            )
+            entries = store.append(events)
+        except anthropic.AnthropicError as error:
+            raise model_failed(error) from error
+        except (IllegalEvent, InvariantViolation) as error:
+            store.add_metric(
+                {
+                    **metric,
+                    'transcript': ask,
+                    'latencyMs': elapsed_ms(start),
+                    'outcome': 'failed',
+                    'problem': str(error),
+                }
+            )
+            raise rejected(error) from error
+        store.add_metric(
+            {
+                **metric,
+                'transcript': ask,
+                'latencyMs': elapsed_ms(start),
+                **usage.model_dump(),
+                'outcome': 'applied',
+                'events': [event.type for event in events],
+            }
+        )
+    return {
+        'data': {'entries': [e.model_dump(mode='json') for e in entries], **snapshot()},
+        'message': 'Fable decided',
+    }
+
+
 @router.post('/events', status_code=status.HTTP_201_CREATED)
 def create_events(events: list[GameEvent]) -> dict:
     """Apply confirmed events in order, all or none, and save them to disk."""
@@ -214,25 +298,32 @@ def switch_mode(payload: ModeRequest) -> dict:
 
 
 @router.post('/undo')
-def undo_last_event() -> dict:
-    """Drop the last event and replay the log."""
+def undo_events(payload: UndoRequest | None = None) -> dict:
+    """Drop an event (default: the last) and everything after it, then replay.
+
+    If Fable acted after it, `fableDecision` is set again and the table asks Fable anew.
+    """
     try:
-        removed = store.undo()
+        removed = store.undo(payload.event_id if payload else None)
     except IllegalEvent as error:
         raise rejected(error) from error
-    age = datetime.now(UTC) - removed.event.timestamp
+    first = removed[0].event
+    age = datetime.now(UTC) - first.timestamp
     store.add_metric(
         {
             'kind': 'undo',
             'mode': current_state().mode,
-            'removed': removed.event.type,
-            'transcript': getattr(removed.event, 'transcript', None),
+            'removed': ', '.join(entry.event.type for entry in removed),
+            'transcript': getattr(first, 'transcript', None),
             'secondsAfter': round(age.total_seconds()),
         }
     )
     return {
-        'data': {'removed': removed.model_dump(mode='json'), **snapshot()},
-        'message': f'Undid event #{removed.event.id}',
+        'data': {
+            'removed': [entry.model_dump(mode='json') for entry in removed],
+            **snapshot(),
+        },
+        'message': f'Undid {len(removed)} event(s) from #{first.id}',
     }
 
 
@@ -246,7 +337,17 @@ def get_metrics() -> dict:
 def reset_game(payload: ResetRequest | None = None) -> dict:
     """Archive the current game and start a new one (or the debug game)."""
     options = payload or ResetRequest()
-    store.reset(options.players, debug=options.debug)
+    events = (
+        debug_events()
+        if options.debug
+        else new_game_events(
+            options.players or DEFAULT_PLAYERS, options.fable, options.rules
+        )
+    )
+    try:
+        store.reset(events)
+    except (IllegalEvent, InvariantViolation) as error:
+        raise rejected(error) from error
     return {'data': snapshot(), 'message': 'New game started'}
 
 

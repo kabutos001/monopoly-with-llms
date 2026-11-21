@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field, JsonValue, TypeAdapter
 
 from .base import CamelModel
-from .state import HouseRules, Mode
+from .state import HouseRules, Mode, TradeSide
 
 Die = Annotated[int, Field(ge=1, le=6)]
 SquareIndex = Annotated[int, Field(ge=0, le=39)]
@@ -102,22 +102,46 @@ class PropertyUnmortgaged(EventBase):
     square: SquareIndex
 
 
-class TradeSide(CamelModel):
-    """What one party gives in a trade."""
+class BidPlaced(EventBase):
+    """A bid in the running auction. It must beat the highest bid so far."""
 
-    cash: Money = 0
-    squares: list[SquareIndex] = []
-    jail_cards: Money = 0
+    type: Literal['bid_placed'] = 'bid_placed'
+    player: str
+    amount: Money
 
 
 class TradeCompleted(EventBase):
-    """A trade both parties confirmed."""
+    """A trade between two humans, confirmed by both. Trades with Fable use offers."""
 
     type: Literal['trade_completed'] = 'trade_completed'
     player_a: str
     player_b: str
     a_gives: TradeSide
     b_gives: TradeSide
+
+
+class TradeProposed(EventBase):
+    """`player` offers `partner` a trade. Open until accepted, declined or replaced."""
+
+    type: Literal['trade_proposed'] = 'trade_proposed'
+    player: str
+    partner: str
+    gives: TradeSide
+    gets: TradeSide
+
+
+class TradeAccepted(EventBase):
+    """The partner accepts the open trade offer, and the trade happens."""
+
+    type: Literal['trade_accepted'] = 'trade_accepted'
+    player: str
+
+
+class TradeDeclined(EventBase):
+    """The partner declines the open trade offer, or its maker withdraws it."""
+
+    type: Literal['trade_declined'] = 'trade_declined'
+    player: str
 
 
 class JailFinePaid(EventBase):
@@ -192,11 +216,11 @@ class ModeSwitched(EventBase):
     mode: Mode
 
 
-class NotesUpdated(EventBase):
-    """Fable overwrites its notes."""
+class FableReplied(EventBase):
+    """Fable answered a decision, after its actions. Summary: what it said."""
 
-    type: Literal['notes_updated'] = 'notes_updated'
-    notes: str
+    type: Literal['fable_replied'] = 'fable_replied'
+    notes: str | None = None  # replaces Fable's notes when set
 
 
 GameEvent = Annotated[
@@ -209,13 +233,17 @@ GameEvent = Annotated[
     | HousesSold
     | PropertyMortgaged
     | PropertyUnmortgaged
+    | BidPlaced
     | TradeCompleted
+    | TradeProposed
+    | TradeAccepted
+    | TradeDeclined
     | JailFinePaid
     | JailCardUsed
     | Payment
     | PlayerBankrupt
     | TurnEnded
-    | NotesUpdated
+    | FableReplied
     | StateUpdated
     | ModeSwitched,
     Field(discriminator='type'),

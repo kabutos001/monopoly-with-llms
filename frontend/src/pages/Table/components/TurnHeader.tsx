@@ -2,14 +2,14 @@ import type { FC } from 'react';
 
 import type { GameState } from '../../../types/game';
 import { PHASE_LABEL } from '../constants';
-import { playerName, squareName } from '../utils';
+import { describeWaiting, playerName } from '../utils';
 
 interface TurnHeaderProperties {
   state: GameState;
 }
 
 const TurnHeader: FC<TurnHeaderProperties> = ({ state }) => {
-  const { pending } = state;
+  const waiting = describeWaiting(state);
 
   return (
     <header className="text-center">
@@ -17,13 +17,8 @@ const TurnHeader: FC<TurnHeaderProperties> = ({ state }) => {
         Turn {state.turn} · {playerName(state.currentPlayer, state.players)} ·{' '}
         <span className="font-mono text-xl text-stone-500">{PHASE_LABEL[state.phase]}</span>
       </h1>
-      {pending && (
-        <p className="mt-1 text-sm text-amber-700">
-          Waiting for:{' '}
-          {pending.kind === 'buy'
-            ? `${playerName(pending.player ?? '', state.players)} to buy or decline ${squareName(pending.square)}`
-            : `auction of ${squareName(pending.square)}`}
-        </p>
+      {waiting.length > 0 && (
+        <p className="mt-1 text-sm text-amber-700">Waiting for: {waiting.join(' · ')}</p>
       )}
     </header>
   );

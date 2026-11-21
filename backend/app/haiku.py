@@ -19,6 +19,7 @@ from .game.checker import InvariantViolation
 from .game.content import CARD_DECK, CARDS, SQUARES
 from .game.events import (
     EVENT_ADAPTER,
+    BidPlaced,
     BuyDeclined,
     CardDrawn,
     DiceRolled,
@@ -33,7 +34,10 @@ from .game.events import (
     PropertyBought,
     PropertyMortgaged,
     PropertyUnmortgaged,
+    TradeAccepted,
     TradeCompleted,
+    TradeDeclined,
+    TradeProposed,
     TurnEnded,
 )
 from .game.reducer import IllegalEvent, apply_with_changes, next_turn
@@ -54,11 +58,15 @@ PROPOSABLE: list[type[EventBase]] = [
     CardDrawn,
     PropertyBought,
     BuyDeclined,
+    BidPlaced,
     HousesBuilt,
     HousesSold,
     PropertyMortgaged,
     PropertyUnmortgaged,
     TradeCompleted,
+    TradeProposed,
+    TradeAccepted,
+    TradeDeclined,
     JailFinePaid,
     JailCardUsed,
     Payment,
@@ -194,6 +202,11 @@ split any way; 2 is 1+1 and 12 is 6+6; for 4, 6, 8 or 10 use a double only if th
 speaker said so, a non-double split if they said it wasn't one, otherwise call \
 {REJECT_TOOL} and ask whether it was a double.
 - "it" or "the street" when buying means the square in state.pending.
+- Auctions: each spoken bid is a bid_placed. When the auction is closed, the highest \
+bidder buys with property_bought at their bid; buy_declined only if nobody bid.
+- Trades between two humans are one trade_completed. A trade with Fable is an offer: \
+a human's offer to Fable is trade_proposed, and a human answering Fable's open offer \
+(state.offer) is trade_accepted or trade_declined. Never record Fable's own answer.
 - Cards: pick the card id below whose text matches what was described.
 - Buildings: one list entry per building step on a square. The 5th step is the hotel.
 - Square numbers are board indices from the table below.
@@ -221,13 +234,24 @@ def next_expected(state: GameState) -> str:
         square = SQUARES[pending.square].name
         if pending.kind == 'buy':
             return f'{names.get(pending.player or "")} buys {square} or declines'
-        return f'Auction of {square}: the winner buys at their bid, or nobody does'
+        if pending.bidder:
+            return (
+                f'Auction of {square}, highest bid {pending.bid} € by '
+                f'{names[pending.bidder]}: a higher bid, or the auction closes with '
+                f'{names[pending.bidder]} buying at {pending.bid} €'
+            )
+        return f'Auction of {square}: a first bid, or nobody bids'
     if state.phase == 'pre-roll':
         jail = (
             ' (in jail: may first pay the fine or use a card)' if player.in_jail else ''
         )
         return f'{player.name} rolls{jail}'
     steps = []
+    if state.offer:
+        steps.append(
+            f'{names[state.offer.partner]} may answer the trade offer from '
+            f'{names[state.offer.player]}'
+        )
     if player.cash < 0:
         steps.append(f'{player.name} owes {-player.cash} €: raise money or go bankrupt')
     if SQUARES[player.position].kind in ('chance', 'community'):

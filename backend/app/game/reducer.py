@@ -13,9 +13,11 @@ from pydantic.alias_generators import to_camel, to_snake
 from .checker import check_invariants
 from .content import CARD_DECK, CARDS, GROUPS, JAIL, SQUARES, Card, Square
 from .events import (
+    BidPlaced,
     BuyDeclined,
     CardDrawn,
     DiceRolled,
+    FableReplied,
     GameEvent,
     GameStarted,
     HousesBuilt,
@@ -23,14 +25,16 @@ from .events import (
     JailCardUsed,
     JailFinePaid,
     ModeSwitched,
-    NotesUpdated,
     Payment,
     PlayerBankrupt,
     PropertyBought,
     PropertyMortgaged,
     PropertyUnmortgaged,
     StateUpdated,
+    TradeAccepted,
     TradeCompleted,
+    TradeDeclined,
+    TradeProposed,
     TurnEnded,
 )
 from .state import (
@@ -40,6 +44,8 @@ from .state import (
     Pending,
     PlayerState,
     PropertyState,
+    TradeOffer,
+    TradeSide,
 )
 
 BANK = 'bank'
@@ -54,7 +60,7 @@ SETTABLE = {
     GAME: ('current_player', 'turn', 'phase', 'doubles_count', 'last_roll', 'pending'),
 }
 # Events allowed in dynamic mode; everything else is static-only.
-DYNAMIC_EVENTS = (StateUpdated, ModeSwitched, NotesUpdated)
+DYNAMIC_EVENTS = (StateUpdated, ModeSwitched)
 
 
 class IllegalEvent(ValueError):
@@ -318,6 +324,13 @@ def buy(state: GameState, event: PropertyBought) -> None:
             'List price purchases pay the list price',
         )
         price = square.price
+    elif pending.bidder:
+        require(
+            player.id == pending.bidder and event.price in (None, pending.bid),
+            f'The auction went to {get_player(state, pending.bidder).name} '
+            f'for {pending.bid} €',
+        )
+        price = pending.bid
     else:
         require(event.price is not None, 'Auction purchases need the winning bid')
         assert event.price is not None
@@ -335,10 +348,25 @@ def decline(state: GameState, event: BuyDeclined) -> None:
         f'{SQUARES[event.square].name} is not up for sale',
     )
     assert pending is not None
+    require(
+        pending.bidder is None,
+        f'{pending.bid} € was bid: sell to the highest bidder',
+    )
     if pending.kind == 'buy' and state.rules.auctions:
         state.pending = Pending(kind='auction', square=event.square)
     else:
         state.pending = None
+
+
+def place_bid(state: GameState, event: BidPlaced) -> None:
+    """Raise the auction's highest bid."""
+    player = get_player(state, event.player)
+    pending = state.pending
+    require(pending is not None and pending.kind == 'auction', 'No auction is running')
+    assert pending is not None
+    require(event.amount > pending.bid, f'Bids must beat {pending.bid} €')
+    require(player.cash >= event.amount, f"{player.name} can't afford {event.amount} €")
+    pending.bid, pending.bidder = event.amount, player.id
 
 
 def build(state: GameState, event: HousesBuilt) -> None:
@@ -398,24 +426,93 @@ def unmortgage(state: GameState, event: PropertyUnmortgaged) -> None:
     prop.mortgaged = False
 
 
-def trade(state: GameState, event: TradeCompleted) -> None:
-    """Swap cash, properties and jail cards. Traded groups must have no buildings."""
-    a = get_player(state, event.player_a)
-    b = get_player(state, event.player_b)
+def check_trade(
+    state: GameState,
+    a: PlayerState,
+    b: PlayerState,
+    a_gives: TradeSide,
+    b_gives: TradeSide,
+) -> None:
+    """Both parties hold what they give."""
     require(a.id != b.id, 'A player cannot trade with themselves')
-    sides = ((a, b, event.a_gives), (b, a, event.b_gives))
-    for giver, _, side in sides:
+    for giver, side in ((a, a_gives), (b, b_gives)):
         require(giver.cash >= side.cash, f"{giver.name} can't afford {side.cash} €")
         require(giver.jail_cards >= side.jail_cards, f'{giver.name} lacks jail cards')
         for index in side.squares:
             owned_property(state, giver, index)
+
+
+def swap(
+    state: GameState,
+    a: PlayerState,
+    b: PlayerState,
+    a_gives: TradeSide,
+    b_gives: TradeSide,
+) -> None:
+    """Swap cash, properties and jail cards. Traded groups must have no buildings."""
+    check_trade(state, a, b, a_gives, b_gives)
     # ponytail: mortgaged properties change hands without the 10 % transfer interest.
-    for giver, taker, side in sides:
+    for giver, taker, side in ((a, b, a_gives), (b, a, b_gives)):
         transfer(state, giver.id, taker.id, side.cash)
         giver.jail_cards -= side.jail_cards
         taker.jail_cards += side.jail_cards
         for index in side.squares:
             state.properties[index].owner = taker.id
+
+
+def fable_decides(player: PlayerState, event: TradeProposed | TradeAccepted) -> None:
+    """Fable never trades without saying so itself (design decision 10)."""
+    require(
+        not player.is_fable or event.source == 'fable',
+        f'Only {player.name} can make or accept its trade offers',
+    )
+
+
+def trade(state: GameState, event: TradeCompleted) -> None:
+    """A direct trade between two humans."""
+    a = get_player(state, event.player_a)
+    b = get_player(state, event.player_b)
+    require(
+        not (a.is_fable or b.is_fable),
+        'Trades with Fable go through an offer and its answer',
+    )
+    swap(state, a, b, event.a_gives, event.b_gives)
+
+
+def propose_trade(state: GameState, event: TradeProposed) -> None:
+    """Open an offer, replacing any open one (a counteroffer)."""
+    player = get_player(state, event.player)
+    partner = get_player(state, event.partner)
+    fable_decides(player, event)
+    check_trade(state, player, partner, event.gives, event.gets)
+    state.offer = TradeOffer(
+        player=player.id, partner=partner.id, gives=event.gives, gets=event.gets
+    )
+
+
+def accept_trade(state: GameState, event: TradeAccepted) -> None:
+    """The partner accepts: the trade happens if both still hold what they give."""
+    offer = state.offer
+    require(offer is not None, 'No trade offer is open')
+    assert offer is not None
+    player = get_player(state, event.player)
+    require(player.id == offer.partner, f'The offer is not addressed to {player.name}')
+    fable_decides(player, event)
+    swap(state, get_player(state, offer.player), player, offer.gives, offer.gets)
+    state.offer = None
+
+
+def decline_trade(state: GameState, event: TradeDeclined) -> None:
+    """Either side closes the open offer."""
+    offer = state.offer
+    require(offer is not None, 'No trade offer is open')
+    assert offer is not None
+    player = get_player(state, event.player)
+    require(
+        player.id in (offer.player, offer.partner),
+        f'{player.name} is not part of the open offer',
+    )
+    state.offer = None
 
 
 def pay_fine(state: GameState, event: JailFinePaid) -> None:
@@ -475,6 +572,10 @@ def bankrupt(state: GameState, event: PlayerBankrupt) -> None:
     player.bankrupt = True
     if state.pending and state.pending.player == player.id:
         state.pending = None
+    if state.pending and state.pending.bidder == player.id:
+        state.pending.bid, state.pending.bidder = 0, None
+    if state.offer and player.id in (state.offer.player, state.offer.partner):
+        state.offer = None
     if state.current_player == player.id:
         next_turn(state)
 
@@ -572,8 +673,16 @@ def apply(state: GameState | None, event: GameEvent) -> GameState:
                 mortgage(new, event)
             case PropertyUnmortgaged():
                 unmortgage(new, event)
+            case BidPlaced():
+                place_bid(new, event)
             case TradeCompleted():
                 trade(new, event)
+            case TradeProposed():
+                propose_trade(new, event)
+            case TradeAccepted():
+                accept_trade(new, event)
+            case TradeDeclined():
+                decline_trade(new, event)
             case JailFinePaid():
                 pay_fine(new, event)
             case JailCardUsed():
@@ -584,8 +693,9 @@ def apply(state: GameState | None, event: GameEvent) -> GameState:
                 bankrupt(new, event)
             case TurnEnded():
                 end_turn(new, event)
-            case NotesUpdated():
-                new.fable_notes = event.notes
+            case FableReplied():
+                if event.notes is not None:
+                    new.fable_notes = event.notes
             case ModeSwitched():
                 switch_mode(new, event)
             case StateUpdated():

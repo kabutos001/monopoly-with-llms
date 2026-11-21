@@ -5,25 +5,46 @@ import type { GameMode } from '../../../types/game';
 interface FableStatusProperties {
   mode: GameMode;
   thinking: boolean;
+  /** Static mode: the decision waiting for Fable, or null. */
+  decision: string | null;
+  lastSpeech: string | null;
+  disabled: boolean;
+  onAsk: () => void;
 }
 
-// ponytail: static mode has no Fable decisions yet; dynamic mode is Fable all the way.
-const FableStatus: FC<FableStatusProperties> = ({ mode, thinking }) => (
-  <div className="flex items-center justify-center gap-2 text-sm font-semibold text-emerald-700">
-    <span
-      className={`size-2.5 rounded-full ${
-        mode === 'static'
-          ? 'bg-stone-300'
-          : thinking
-            ? 'animate-pulse bg-emerald-500'
-            : 'bg-emerald-600'
-      }`}
-    />
-    {mode === 'static'
-      ? 'Fable is not playing yet'
-      : thinking
-        ? 'Fable is thinking…'
-        : 'Fable keeps the books'}
+function label(mode: GameMode, thinking: boolean, decision: string | null): string {
+  if (thinking) return 'Fable is thinking…';
+  if (mode === 'dynamic') return 'Fable keeps the books';
+  return decision ? 'Waiting for Fable' : 'Fable waits for its turn';
+}
+
+const FableStatus: FC<FableStatusProperties> = ({
+  mode,
+  thinking,
+  decision,
+  lastSpeech,
+  disabled,
+  onAsk,
+}) => (
+  <div className="flex max-w-xl flex-col items-center gap-1 text-center text-sm">
+    <div className="flex items-center gap-2 font-semibold text-emerald-700">
+      <span
+        className={`size-2.5 rounded-full ${thinking || decision ? 'animate-pulse bg-emerald-500' : 'bg-emerald-600'}`}
+      />
+      {label(mode, thinking, decision)}
+      {decision && !thinking && (
+        <button
+          type="button"
+          onClick={onAsk}
+          disabled={disabled}
+          title={decision}
+          className="rounded border border-emerald-400 px-2 py-0.5 text-xs hover:bg-emerald-50 disabled:opacity-40"
+        >
+          Ask Fable
+        </button>
+      )}
+    </div>
+    {mode === 'static' && lastSpeech && <p className="text-stone-600">last: “{lastSpeech}”</p>}
   </div>
 );
 

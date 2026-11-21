@@ -8,14 +8,25 @@ import StepList from './StepList';
 interface EventLineProperties {
   entry: LogEntry;
   players: Player[];
+  onUndoTo: (eventId: number) => void;
 }
 
-const EventLine: FC<EventLineProperties> = ({ entry, players }) => {
+const EventLine: FC<EventLineProperties> = ({ entry, players, onUndoTo }) => {
   const { event, changes } = entry;
 
   return (
-    <li title={`${event.type} · turn ${entry.turn} · ${event.timestamp}`}>
+    <li className="group" title={`${event.type} · turn ${entry.turn} · ${event.timestamp}`}>
       <div>
+        {event.type !== 'game_started' && (
+          <button
+            type="button"
+            onClick={() => onUndoTo(event.id)}
+            title={`Undo #${event.id} and everything after it`}
+            className="float-right text-red-700 opacity-0 group-hover:opacity-100 focus:opacity-100"
+          >
+            ⟲ undo to here
+          </button>
+        )}
         <span className="text-stone-400">#{event.id}</span>{' '}
         <span className={`font-semibold ${SOURCE_COLOR[event.source]}`}>{event.source}</span>{' '}
         {describeEntry(entry)}

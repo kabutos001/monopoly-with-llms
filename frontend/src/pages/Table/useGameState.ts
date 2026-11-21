@@ -3,20 +3,29 @@ import { useEffect, useReducer, useRef } from 'react';
 import {
   addBanter,
   applyEvents,
+  askFable,
   getGame,
   proposeEvents,
+  resetGame,
   switchMode,
-  undoLastEvent,
+  undoEvents,
   updateGame,
 } from '../../api/game';
 import { transcribe } from '../../api/voice';
-import type { GameMode } from '../../types/game';
+import type { GameMode, GameSnapshot, NewGameSetup } from '../../types/game';
 import { micError, speak, startRecording, stopSpeaking, unlockAudio } from './audio';
 import { SPOKEN } from './constants';
 import { INITIAL_TABLE_STATE, tableReducer } from './tableReducer';
 import type { GameActions, Status, TableState } from './types';
 import { useBanterMic } from './useBanterMic';
-import { describeEntry, fableSpeech, isStateUpdate, proposalSpeech, voiceCommand } from './utils';
+import {
+  describeEntry,
+  fableSpeech,
+  isFableReply,
+  isStateUpdate,
+  proposalSpeech,
+  voiceCommand,
+} from './utils';
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -73,12 +82,27 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     });
   }
 
+  /** Show a new game state; if a decision now waits for Fable, ask Fable next. */
+  function loaded(game: GameSnapshot) {
+    dispatch({ type: 'GAME_LOADED', game });
+    if (game.fableDecision) run(letFableDecide);
+  }
+
+  /** Static mode: Fable decides; its actions are applied and its speech is read aloud. */
+  async function letFableDecide() {
+    setStatus('thinking');
+    const game = await askFable();
+    loaded(game);
+    const reply = game.entries.find((entry) => isFableReply(entry.event));
+    if (reply) await say(reply.event.summary);
+  }
+
   async function confirm() {
     const proposal = latest.current.proposal;
     if (!proposal?.events.length || proposal.problem) return;
     setStatus('applying');
     const game = await applyEvents(proposal.events);
-    dispatch({ type: 'GAME_LOADED', game });
+    loaded(game);
     dispatch({ type: 'PROPOSAL_SET', proposal: null });
     await say(SPOKEN.confirmed);
   }
@@ -88,17 +112,29 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     await say(SPOKEN.rejected);
   }
 
-  async function undoLast() {
+  /** Undo rule: rewind to before an event. If Fable acted after it, Fable is asked again. */
+  async function undo(eventId?: number) {
     setStatus('applying');
-    const result = await undoLastEvent();
-    dispatch({ type: 'GAME_LOADED', game: result });
+    const result = await undoEvents(eventId);
     dispatch({ type: 'PROPOSAL_SET', proposal: null });
-    await say(`${SPOKEN.undone} ${describeEntry(result.removed)}`);
+    loaded(result);
+    const removed = result.removed.map(describeEntry).join(', ');
+    await say(`${SPOKEN.undone} ${removed}`);
+  }
+
+  const undoLast = () => undo();
+
+  /** Start a new game; the backend archives the old one. */
+  async function reset(setup: NewGameSetup) {
+    setStatus('applying');
+    loaded(await resetGame(setup));
+    dispatch({ type: 'PROPOSAL_SET', proposal: null });
+    dispatch({ type: 'TRANSCRIPT_SET', transcript: null });
   }
 
   async function changeMode(mode: GameMode) {
     setStatus('applying');
-    dispatch({ type: 'GAME_LOADED', game: await switchMode(mode) });
+    loaded(await switchMode(mode));
     dispatch({ type: 'PROPOSAL_SET', proposal: null });
   }
 
@@ -170,6 +206,9 @@ export function useGameState(): { table: TableState; actions: GameActions } {
       confirm: () => run(confirm),
       reject: () => run(reject),
       undoLast: () => run(undoLast),
+      undoTo: (eventId) => run(() => undo(eventId)),
+      askFable: () => run(letFableDecide),
+      reset: (setup) => run(() => reset(setup)),
       submitPhrase: (text) => run(() => handlePhrase(text)),
       startTalking: () => void startTalking(),
       stopTalking,

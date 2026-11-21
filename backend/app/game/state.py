@@ -1,6 +1,8 @@
 """Game state. Always derived from the event log, never edited directly."""
 
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from .base import CamelModel
 
@@ -12,17 +14,17 @@ Mode = Literal['static', 'dynamic']
 class HouseRules(CamelModel):
     """Table rules. Defaults are the official rules."""
 
-    starting_cash: int = 1500
-    go_salary: int = 200
+    starting_cash: int = Field(default=1500, ge=0, le=100_000)
+    go_salary: int = Field(default=200, ge=0, le=10_000)
     double_salary_on_go: bool = False
     free_parking_pot: bool = (
         False  # taxes and fines go to a pot; landing on Frei Parken takes it
     )
     auctions: bool = True
-    jail_fine: int = 50
-    max_jail_turns: int = 3
-    bank_houses: int = 32
-    bank_hotels: int = 12
+    jail_fine: int = Field(default=50, ge=0, le=10_000)
+    max_jail_turns: int = Field(default=3, ge=1, le=10)
+    bank_houses: int = Field(default=32, ge=0, le=200)
+    bank_hotels: int = Field(default=12, ge=0, le=100)
 
 
 class PlayerState(CamelModel):
@@ -62,6 +64,25 @@ class Pending(CamelModel):
     kind: Literal['buy', 'auction']
     square: int
     player: str | None = None  # None for auctions: anyone may bid
+    bid: int = 0  # auctions: highest bid so far
+    bidder: str | None = None
+
+
+class TradeSide(CamelModel):
+    """What one party gives in a trade."""
+
+    cash: int = Field(default=0, ge=0)
+    squares: list[Annotated[int, Field(ge=0, le=39)]] = []
+    jail_cards: int = Field(default=0, ge=0)
+
+
+class TradeOffer(CamelModel):
+    """An open offer from `player` to `partner`, waiting for the partner's answer."""
+
+    player: str
+    partner: str
+    gives: TradeSide
+    gets: TradeSide
 
 
 class GameState(CamelModel):
@@ -77,6 +98,7 @@ class GameState(CamelModel):
     doubles_count: int = 0
     last_roll: tuple[int, int] | None = None
     pending: Pending | None = None
+    offer: TradeOffer | None = None
     fable_notes: str = ''
     mode: Mode = 'static'
 

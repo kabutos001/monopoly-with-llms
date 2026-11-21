@@ -101,6 +101,16 @@ Then follow Option 2 steps for backend and frontend.
 
 ## Common Commands
 
+### Both (from the project root)
+
+```bash
+make format   # Ruff + Prettier
+make lint     # Ruff + ESLint
+make build    # Frontend production build
+make check    # lint, then mypy
+make all      # format, lint, build, check
+```
+
 ### Backend (Python + uv)
 
 ```bash
@@ -119,12 +129,12 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 3000
 uv run pytest
 
 # Linting/formatting
-uv run ruff check .          # Lint
-uv run ruff check --fix .    # Fix lint issues
-uv run ruff format .         # Format code
+make lint         # Lint
+make lint-fix     # Fix lint issues
+make format       # Sort imports and format code
 
 # Type checking
-uv run mypy app/
+make typecheck
 
 # Database migrations
 uv run alembic revision --autogenerate -m "description"
@@ -180,7 +190,20 @@ docker compose logs -f
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5435/template_db
 PORT=3000
 CORS_ORIGIN=http://localhost:5173
+ANTHROPIC_API_KEY=...            # Haiku parses spoken game inputs; Fable in dynamic mode
+FABLE_MODEL=claude-haiku-5-5     # optional, dynamic-mode bookkeeper (swap in Fable here)
+FABLE_EFFORT=high                # optional, low | medium | high | xhigh | max
+SAVES_DIR=/path/to/saves         # optional, default <project root>/saves
+ELEVENLABS_API_KEY=...           # push-to-talk, banter mic and spoken readbacks
+ELEVENLABS_VOICE_ID=...          # optional, readback voice
+ELEVENLABS_STT_LANGUAGE=de       # optional, skip language detection
 ```
+
+A `.env` in the project root works too: `load_dotenv()` searches upward from the backend.
+
+### Dependencies
+
+- `anthropic`: official Claude SDK, used for Haiku parsing (static mode) and Fable's bookkeeping (dynamic mode).
 
 ### Frontend (`frontend/.env`)
 

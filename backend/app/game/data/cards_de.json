@@ -1,0 +1,152 @@
+{
+  "notes": "Draft from memory. Check every card text and amount against the physical decks.",
+  "chance": [
+    {
+      "id": "ch-go",
+      "text": "Rücken Sie vor bis auf Los.",
+      "effect": { "kind": "move_to", "square": 0 }
+    },
+    {
+      "id": "ch-schlossallee",
+      "text": "Rücken Sie vor bis zur Schlossallee.",
+      "effect": { "kind": "move_to", "square": 39 }
+    },
+    {
+      "id": "ch-opernplatz",
+      "text": "Rücken Sie vor bis zum Opernplatz. Wenn Sie über Los kommen, ziehen Sie 200 € ein.",
+      "effect": { "kind": "move_to", "square": 24 }
+    },
+    {
+      "id": "ch-seestrasse",
+      "text": "Rücken Sie vor bis zur Seestraße. Wenn Sie über Los kommen, ziehen Sie 200 € ein.",
+      "effect": { "kind": "move_to", "square": 11 }
+    },
+    {
+      "id": "ch-suedbahnhof",
+      "text": "Machen Sie einen Ausflug zum Südbahnhof. Wenn Sie über Los kommen, ziehen Sie 200 € ein.",
+      "effect": { "kind": "move_to", "square": 5 }
+    },
+    {
+      "id": "ch-back-3",
+      "text": "Gehen Sie 3 Felder zurück.",
+      "effect": { "kind": "move_by", "steps": -3 }
+    },
+    {
+      "id": "ch-jail",
+      "text": "Gehen Sie in das Gefängnis. Begeben Sie sich direkt dorthin. Gehen Sie nicht über Los.",
+      "effect": { "kind": "go_to_jail" }
+    },
+    {
+      "id": "ch-jail-card",
+      "text": "Sie kommen aus dem Gefängnis frei.",
+      "effect": { "kind": "jail_card" }
+    },
+    {
+      "id": "ch-dividend",
+      "text": "Die Bank zahlt Ihnen eine Dividende von 50 €.",
+      "effect": { "kind": "money", "amount": 50 }
+    },
+    {
+      "id": "ch-building-loan",
+      "text": "Ihr Bausparvertrag wird fällig. Sie erhalten 150 €.",
+      "effect": { "kind": "money", "amount": 150 }
+    },
+    {
+      "id": "ch-speeding",
+      "text": "Strafe für zu schnelles Fahren: 15 €.",
+      "effect": { "kind": "money", "amount": -15 }
+    },
+    {
+      "id": "ch-repairs",
+      "text": "Lassen Sie alle Ihre Häuser renovieren. Zahlen Sie 25 € je Haus und 100 € je Hotel.",
+      "effect": { "kind": "repairs", "perHouse": 25, "perHotel": 100 }
+    },
+    {
+      "id": "ch-chairman",
+      "text": "Sie werden zum Vorstand gewählt. Zahlen Sie jedem Spieler 50 €.",
+      "effect": { "kind": "each_player", "amount": -50 }
+    }
+  ],
+  "community": [
+    {
+      "id": "cc-go",
+      "text": "Rücken Sie vor bis auf Los.",
+      "effect": { "kind": "move_to", "square": 0 }
+    },
+    {
+      "id": "cc-bank-error",
+      "text": "Bank-Irrtum zu Ihren Gunsten. Ziehen Sie 200 € ein.",
+      "effect": { "kind": "money", "amount": 200 }
+    },
+    {
+      "id": "cc-doctor",
+      "text": "Arztkosten. Zahlen Sie 50 €.",
+      "effect": { "kind": "money", "amount": -50 }
+    },
+    {
+      "id": "cc-stock-sale",
+      "text": "Aus Lagerverkäufen erhalten Sie 50 €.",
+      "effect": { "kind": "money", "amount": 50 }
+    },
+    {
+      "id": "cc-jail-card",
+      "text": "Sie kommen aus dem Gefängnis frei.",
+      "effect": { "kind": "jail_card" }
+    },
+    {
+      "id": "cc-jail",
+      "text": "Gehen Sie in das Gefängnis. Begeben Sie sich direkt dorthin. Gehen Sie nicht über Los.",
+      "effect": { "kind": "go_to_jail" }
+    },
+    {
+      "id": "cc-holiday",
+      "text": "Urlaubsgeld! Sie erhalten 100 €.",
+      "effect": { "kind": "money", "amount": 100 }
+    },
+    {
+      "id": "cc-tax-refund",
+      "text": "Einkommensteuerrückerstattung. Ziehen Sie 20 € ein.",
+      "effect": { "kind": "money", "amount": 20 }
+    },
+    {
+      "id": "cc-birthday",
+      "text": "Es ist Ihr Geburtstag. Ziehen Sie von jedem Spieler 10 € ein.",
+      "effect": { "kind": "each_player", "amount": 10 }
+    },
+    {
+      "id": "cc-life-insurance",
+      "text": "Ihre Lebensversicherung wird fällig. Sie erhalten 100 €.",
+      "effect": { "kind": "money", "amount": 100 }
+    },
+    {
+      "id": "cc-hospital",
+      "text": "Zahlen Sie an das Krankenhaus 100 €.",
+      "effect": { "kind": "money", "amount": -100 }
+    },
+    {
+      "id": "cc-school",
+      "text": "Zahlen Sie Schulgeld: 50 €.",
+      "effect": { "kind": "money", "amount": -50 }
+    },
+    {
+      "id": "cc-consultancy",
+      "text": "Sie erhalten 25 € Beratungshonorar.",
+      "effect": { "kind": "money", "amount": 25 }
+    },
+    {
+      "id": "cc-street-repairs",
+      "text": "Sie werden zu Straßenausbesserungsarbeiten herangezogen. Zahlen Sie 40 € je Haus und 115 € je Hotel.",
+      "effect": { "kind": "repairs", "perHouse": 40, "perHotel": 115 }
+    },
+    {
+      "id": "cc-beauty",
+      "text": "Sie haben den zweiten Preis in einer Schönheitskonkurrenz gewonnen. Ziehen Sie 10 € ein.",
+      "effect": { "kind": "money", "amount": 10 }
+    },
+    {
+      "id": "cc-inheritance",
+      "text": "Sie erben 100 €.",
+      "effect": { "kind": "money", "amount": 100 }
+    }
+  ]
+}

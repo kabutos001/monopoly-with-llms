@@ -1,7 +1,7 @@
-import TeamMembers from './pages/TeamMembers';
+import Table from './pages/Table';
 
 function App() {
-  return <TeamMembers />;
+  return <Table />;
 }
 
 export default App;

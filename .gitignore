@@ -42,6 +42,9 @@ Thumbs.db
 *.log
 npm-debug.log*
 
+# Game logs (local saves)
+/saves/
+
 # Docker volumes (local)
 postgres-data/
 

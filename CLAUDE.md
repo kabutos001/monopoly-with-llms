@@ -257,6 +257,16 @@ Key points:
 
 ## Commands
 
+### Both (project root)
+
+| Command       | Description                                   |
+| ------------- | --------------------------------------------- |
+| `make format` | Format backend (Ruff) and frontend (Prettier) |
+| `make lint`   | Lint backend (Ruff) and frontend (ESLint)     |
+| `make build`  | Build the frontend                            |
+| `make check`  | Lint, then type check the backend             |
+| `make all`    | format, lint, build, check                    |
+
 ### Backend (Python)
 
 | Command                                           | Description                   |
@@ -266,10 +276,10 @@ Key points:
 | `uv sync --extra dev`                             | Install with dev dependencies |
 | `uv run uvicorn app.main:app --reload`            | Start dev server              |
 | `uv run pytest`                                   | Run tests                     |
-| `uv run ruff check .`                             | Lint code                     |
-| `uv run ruff check --fix .`                       | Fix lint issues               |
-| `uv run ruff format .`                            | Format code                   |
-| `uv run mypy app/`                                | Type check                    |
+| `make lint`                                       | Lint code                     |
+| `make lint-fix`                                   | Fix lint issues               |
+| `make format`                                     | Sort imports and format code  |
+| `make typecheck`                                  | Type check                    |
 | `uv run alembic revision --autogenerate -m "msg"` | Create migration              |
 | `uv run alembic upgrade head`                     | Run migrations                |
 

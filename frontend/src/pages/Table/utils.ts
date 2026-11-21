@@ -1,0 +1,172 @@
+import type {
+  BanterLine,
+  EventChange,
+  GameEvent,
+  LogEntry,
+  MetricRecord,
+  Player,
+  PropertyState,
+  Proposal,
+  StateUpdatedEvent,
+} from '../../types/game';
+import { BOARD } from './board';
+import { GROUP_ORDER, PLAYER_COLORS, SPOKEN, VOICE_COMMANDS } from './constants';
+import type { BanterChapter, PropertyGroupData, VoiceCommand } from './types';
+
+const EURO = new Intl.NumberFormat('de-DE', {
+  style: 'currency',
+  currency: 'EUR',
+  maximumFractionDigits: 0,
+});
+
+const SIGNED_EURO = new Intl.NumberFormat('de-DE', {
+  style: 'currency',
+  currency: 'EUR',
+  maximumFractionDigits: 0,
+  signDisplay: 'always',
+});
+
+export const formatEuro = (amount: number): string => EURO.format(amount);
+
+export const squareName = (index: number): string => BOARD[index]?.name ?? `#${index}`;
+
+export function playerName(id: string, players: Player[]): string {
+  if (id === 'bank') return 'Bank';
+  if (id.startsWith('square:')) return squareName(Number(id.slice(7)));
+  return players.find((player) => player.id === id)?.name ?? id;
+}
+
+export function playerColor(name: string, players: Player[]): string {
+  const index = players.findIndex((player) => player.name === name);
+  return index === -1 ? 'text-stone-700' : PLAYER_COLORS[index % PLAYER_COLORS.length];
+}
+
+function formatChange(change: EventChange, players: Player[]): string {
+  const name = playerName(change.target, players);
+  const { field, before, after } = change;
+
+  if (field === 'cash' && typeof before === 'number' && typeof after === 'number') {
+    return `${name} ${SIGNED_EURO.format(after - before)}`;
+  }
+  if (field === 'position' && typeof after === 'number') {
+    return `${name} → ${squareName(after)}`;
+  }
+  if (field === 'owner') {
+    const from = playerName(String(before ?? 'bank'), players);
+    const to = playerName(String(after ?? 'bank'), players);
+    return `${name}: ${from} → ${to}`;
+  }
+  return `${name} ${field} ${String(before)} → ${String(after)}`;
+}
+
+export const formatChanges = (changes: EventChange[], players: Player[]): string =>
+  changes.map((change) => formatChange(change, players)).join(' · ');
+
+export const houseLabel = (houses: number): string =>
+  houses === 5 ? 'Hotel' : houses > 0 ? `${houses}H` : '';
+
+export function groupProperties(
+  properties: Record<string, PropertyState>,
+  owner: string
+): PropertyGroupData[] {
+  const owned = Object.entries(properties)
+    .map(([square, property]) => ({ square: Number(square), property }))
+    .filter(({ property }) => property.owner === owner)
+    .sort((a, b) => a.square - b.square);
+
+  return GROUP_ORDER.map((group) => ({
+    group,
+    properties: owned.filter(({ square }) => BOARD[square]?.group === group),
+  })).filter((entry) => entry.properties.length > 0);
+}
+
+/** The log line for an event: the confirmed readback, or its type as a fallback. */
+export const describeEntry = (entry: LogEntry): string =>
+  entry.event.summary || entry.event.type.replaceAll('_', ' ');
+
+/** A short reply like "ja" or "rückgängig", or null for anything else. */
+export function voiceCommand(transcript: string): VoiceCommand | null {
+  const text = transcript
+    .toLowerCase()
+    .replace(/[^\p{L}\s]/gu, '')
+    .trim();
+  const match = Object.entries(VOICE_COMMANDS).find(([, words]) => words.includes(text));
+  return match ? (match[0] as VoiceCommand) : null;
+}
+
+function spokenChange(change: EventChange, players: Player[]): string | null {
+  const name = playerName(change.target, players);
+  const { field, before, after } = change;
+  if (field === 'cash' && typeof before === 'number' && typeof after === 'number') {
+    const delta = after - before;
+    return `${name} ${delta < 0 ? 'zahlt' : 'bekommt'} ${Math.abs(delta)} Euro.`;
+  }
+  if (field === 'position' && typeof after === 'number')
+    return `${name} zieht auf ${squareName(after)}.`;
+  if (field === 'owner' && after)
+    return `${name} gehört jetzt ${playerName(String(after), players)}.`;
+  if (field === 'inJail' && after === true) return `${name} muss ins Gefängnis.`;
+  return null;
+}
+
+/** What the app says after Haiku answers: readback, computed effects, question or problem. */
+export function proposalSpeech(proposal: Proposal, players: Player[]): string {
+  if (proposal.problem) {
+    return proposal.readback
+      ? `${proposal.readback} ${SPOKEN.problem} ${proposal.problem}`
+      : proposal.problem;
+  }
+  const effects = proposal.changes.map((change) => spokenChange(change, players));
+  return [proposal.readback, ...effects.filter(Boolean), SPOKEN.question].join(' ');
+}
+
+export function groupBanterByTurn(lines: BanterLine[]): BanterChapter[] {
+  const chapters: BanterChapter[] = [];
+  for (const line of lines) {
+    const last = chapters.at(-1);
+    if (last?.turn === line.turn) last.lines.push(line);
+    else chapters.push({ turn: line.turn, lines: [line] });
+  }
+  return chapters;
+}
+
+export const isStateUpdate = (event: GameEvent): event is StateUpdatedEvent =>
+  event.type === 'state_updated';
+
+/** Fable's newest update still in the log, for the dynamic-mode reply card. */
+export function latestFableUpdate(log: LogEntry[]): LogEntry | undefined {
+  return [...log].reverse().find((entry) => isStateUpdate(entry.event));
+}
+
+/** What the app says after Fable's update: its speech, then its question. */
+export const fableSpeech = (event: StateUpdatedEvent): string =>
+  [event.summary, event.question].filter(Boolean).join(' ');
+
+const seconds = (ms: number | undefined) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
+
+/** One compact metrics line, e.g. "dynamic · 6.1 s · 1 try · 5.7k in / 1.2k out". */
+export function describeMetric(metric: MetricRecord): string {
+  if (metric.kind === 'undo') {
+    return `undo ${metric.removed} after ${metric.secondsAfter} s (${metric.mode})`;
+  }
+  const tokens = (count = 0) => `${(count / 1000).toFixed(1)}k`;
+  const input = (metric.inputTokens ?? 0) + (metric.cacheReadTokens ?? 0);
+  const tries = metric.attempts === 1 ? '1 try' : `${metric.attempts ?? 0} tries`;
+  return [
+    metric.mode,
+    seconds(metric.latencyMs),
+    tries,
+    `${tokens(input)} in / ${tokens(metric.outputTokens)} out`,
+    metric.outcome,
+  ].join(' · ');
+}
+
+/** Averages over the phrase metrics, for the header of the metrics tab. */
+export function summarizeMetrics(metrics: MetricRecord[]): string {
+  const phrases = metrics.filter((metric) => metric.kind === 'phrase');
+  const undos = metrics.length - phrases.length;
+  if (!phrases.length) return `No phrases yet · ${undos} undos`;
+  const total = phrases.reduce((sum, metric) => sum + (metric.latencyMs ?? 0), 0);
+  const failed = phrases.filter((m) => m.outcome === 'failed' || m.outcome === 'problem');
+  return `${phrases.length} phrases · avg ${seconds(total / phrases.length)} · ${failed.length} failed · ${undos} undos`;
+}

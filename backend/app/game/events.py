@@ -1,0 +1,224 @@
+"""Event types. The append-only log of these events is the source of truth."""
+
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from pydantic import Field, JsonValue, TypeAdapter
+
+from .base import CamelModel
+from .state import HouseRules, Mode
+
+Die = Annotated[int, Field(ge=1, le=6)]
+SquareIndex = Annotated[int, Field(ge=0, le=39)]
+Money = Annotated[int, Field(ge=0)]
+
+
+class EventBase(CamelModel):
+    """Fields every event has."""
+
+    id: int = 0  # assigned when appended to the log
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    source: Literal['human', 'haiku', 'fable', 'app']  # app: inferred by the app
+    summary: str = ''  # the readback sentence the table confirmed
+
+
+class NewPlayer(CamelModel):
+    """A player at game start, in turn order."""
+
+    id: str
+    name: str
+    is_fable: bool = False
+
+
+class GameStarted(EventBase):
+    """First event of every log. Players in turn order."""
+
+    type: Literal['game_started'] = 'game_started'
+    players: list[NewPlayer] = Field(min_length=2)
+    rules: HouseRules = HouseRules()
+
+
+class DiceRolled(EventBase):
+    """The current player rolled. Moves, GO salary, rent, tax and jail are computed."""
+
+    type: Literal['dice_rolled'] = 'dice_rolled'
+    player: str
+    dice: tuple[Die, Die]
+
+
+class CardDrawn(EventBase):
+    """A player drew a card and its effect applies."""
+
+    type: Literal['card_drawn'] = 'card_drawn'
+    player: str
+    card: str
+
+
+class PropertyBought(EventBase):
+    """Bought at list price after landing, or at `price` when won in an auction."""
+
+    type: Literal['property_bought'] = 'property_bought'
+    player: str
+    square: SquareIndex
+    price: Money | None = None
+
+
+class BuyDeclined(EventBase):
+    """Nobody buys at list price; starts an auction if auctions are on, else ends it."""
+
+    type: Literal['buy_declined'] = 'buy_declined'
+    square: SquareIndex
+
+
+class HousesBuilt(EventBase):
+    """One building step per listed square (may repeat). The 5th step is a hotel."""
+
+    type: Literal['houses_built'] = 'houses_built'
+    player: str
+    squares: list[SquareIndex] = Field(min_length=1)
+
+
+class HousesSold(EventBase):
+    """One building step sold back to the bank at half price per listed square."""
+
+    type: Literal['houses_sold'] = 'houses_sold'
+    player: str
+    squares: list[SquareIndex] = Field(min_length=1)
+
+
+class PropertyMortgaged(EventBase):
+    """A property is mortgaged."""
+
+    type: Literal['property_mortgaged'] = 'property_mortgaged'
+    player: str
+    square: SquareIndex
+
+
+class PropertyUnmortgaged(EventBase):
+    """A mortgage is paid off with 10 % interest."""
+
+    type: Literal['property_unmortgaged'] = 'property_unmortgaged'
+    player: str
+    square: SquareIndex
+
+
+class TradeSide(CamelModel):
+    """What one party gives in a trade."""
+
+    cash: Money = 0
+    squares: list[SquareIndex] = []
+    jail_cards: Money = 0
+
+
+class TradeCompleted(EventBase):
+    """A trade both parties confirmed."""
+
+    type: Literal['trade_completed'] = 'trade_completed'
+    player_a: str
+    player_b: str
+    a_gives: TradeSide
+    b_gives: TradeSide
+
+
+class JailFinePaid(EventBase):
+    """A jailed player pays the fine and is free."""
+
+    type: Literal['jail_fine_paid'] = 'jail_fine_paid'
+    player: str
+
+
+class JailCardUsed(EventBase):
+    """A jailed player uses a Get Out of Jail Free card."""
+
+    type: Literal['jail_card_used'] = 'jail_card_used'
+    player: str
+
+
+class Payment(EventBase):
+    """Manual transfer for anything not modelled. Party: player id, 'bank' or 'pot'."""
+
+    type: Literal['payment'] = 'payment'
+    payer: str
+    payee: str
+    amount: Money
+    reason: str
+
+
+class PlayerBankrupt(EventBase):
+    """A player is out. Assets go to the creditor, or back to the bank if None."""
+
+    type: Literal['player_bankrupt'] = 'player_bankrupt'
+    player: str
+    creditor: str | None = None
+
+
+class TurnEnded(EventBase):
+    """The current player ends the turn."""
+
+    type: Literal['turn_ended'] = 'turn_ended'
+    player: str
+
+
+class Step(CamelModel):
+    """One thing that happened, as Fable worked it out."""
+
+    text: str
+    kind: Literal['said', 'inferred']
+
+
+class StateChange(CamelModel):
+    """Set one state field. Target: player id, 'bank', 'game' or 'square:<index>'."""
+
+    target: str
+    field: str
+    value: JsonValue = None
+
+
+class StateUpdated(EventBase):
+    """Dynamic mode: Fable's reading of one phrase, applied as is. Summary: speech."""
+
+    type: Literal['state_updated'] = 'state_updated'
+    transcript: str
+    steps: list[Step] = []
+    changes: list[StateChange] = []
+    question: str | None = None
+    notes: str | None = None  # replaces Fable's notes when set
+
+
+class ModeSwitched(EventBase):
+    """Switch static/dynamic mode. Switching to static, the checker audits the state."""
+
+    type: Literal['mode_switched'] = 'mode_switched'
+    mode: Mode
+
+
+class NotesUpdated(EventBase):
+    """Fable overwrites its notes."""
+
+    type: Literal['notes_updated'] = 'notes_updated'
+    notes: str
+
+
+GameEvent = Annotated[
+    GameStarted
+    | DiceRolled
+    | CardDrawn
+    | PropertyBought
+    | BuyDeclined
+    | HousesBuilt
+    | HousesSold
+    | PropertyMortgaged
+    | PropertyUnmortgaged
+    | TradeCompleted
+    | JailFinePaid
+    | JailCardUsed
+    | Payment
+    | PlayerBankrupt
+    | TurnEnded
+    | NotesUpdated
+    | StateUpdated
+    | ModeSwitched,
+    Field(discriminator='type'),
+]
+
+EVENT_ADAPTER: TypeAdapter[GameEvent] = TypeAdapter(GameEvent)

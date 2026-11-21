@@ -1,0 +1,38 @@
+import { type FC, useState } from 'react';
+
+import type { LogEntry, Player } from '../../../types/game';
+import type { LogTab } from '../types';
+import { useMetrics } from '../useMetrics';
+import { useScrollToBottom } from '../useScrollToBottom';
+import EventLine from './EventLine';
+import LogTabs from './LogTabs';
+import MetricsLog from './MetricsLog';
+import Panel from './Panel';
+
+interface EventLogProperties {
+  log: LogEntry[];
+  players: Player[];
+}
+
+const EventLog: FC<EventLogProperties> = ({ log, players }) => {
+  const [tab, setTab] = useState<LogTab>('events');
+  const metrics = useMetrics(tab === 'metrics');
+  const count = tab === 'events' ? log.length : metrics.length;
+  const bodyRef = useScrollToBottom<HTMLDivElement>(`${tab}:${count}`);
+
+  return (
+    <Panel title={<LogTabs tab={tab} onChange={setTab} />} bodyRef={bodyRef}>
+      {tab === 'events' ? (
+        <ol className="flex flex-col gap-1.5 font-mono text-sm">
+          {log.map((entry) => (
+            <EventLine key={entry.event.id} entry={entry} players={players} />
+          ))}
+        </ol>
+      ) : (
+        <MetricsLog metrics={metrics} />
+      )}
+    </Panel>
+  );
+};
+
+export default EventLog;

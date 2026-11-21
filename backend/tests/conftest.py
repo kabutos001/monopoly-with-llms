@@ -7,10 +7,16 @@ fixture here once you have models worth testing.
 
 from __future__ import annotations
 
+import os
+import tempfile
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+# Before the app loads: tests must never touch the real game in saves/.
+os.environ['SAVES_DIR'] = tempfile.mkdtemp(prefix='monopoly-test-saves-')
+
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture

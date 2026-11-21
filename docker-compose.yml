@@ -27,8 +27,9 @@ services:
       CORS_ORIGIN: http://localhost:5173
       APP_ENV: development
     volumes:
-      - ./backend/app:/app/backend/app
-      - ./backend/alembic:/app/backend/alembic
+      - ./backend:/app/backend
+      - backend-venv:/app/backend/.venv
+      - ./saves:/app/saves
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,3 +50,4 @@ services:
 
 volumes:
   postgres-data:
+  backend-venv:

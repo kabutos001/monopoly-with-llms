@@ -91,8 +91,9 @@ def current_state() -> GameState:
 
 
 def snapshot() -> dict:
-    """State, full log, banter and Agent's waiting decision, as JSON-ready dicts."""
+    """Game id, state, log, banter and the agent's waiting decision, JSON-ready."""
     return {
+        'gameId': store.game_id,
         'state': current_state().model_dump(mode='json'),
         'agentDecision': decide.decision(current_state(), store.entries),
         'log': [entry.model_dump(mode='json') for entry in store.entries],
@@ -215,7 +216,7 @@ async def create_update(payload: PhraseRequest) -> dict:
                 'said': sum(step.kind == 'said' for step in event.steps),
                 'inferred': sum(step.kind == 'inferred' for step in event.steps),
                 'changes': len(event.changes),
-                'question': event.question,
+                'awaitsAnswer': event.awaits_answer,
                 'invariantProblems': invariant_problems(current_state()),
             }
         )
@@ -335,7 +336,7 @@ def get_metrics() -> dict:
 
 @router.post('/reset')
 def reset_game(payload: ResetRequest | None = None) -> dict:
-    """Archive the current game and start a new one (or the debug game)."""
+    """Start a new game (or the debug game). The current one stays in saves/."""
     options = payload or ResetRequest()
     events = (
         debug_events()

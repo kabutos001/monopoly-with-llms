@@ -205,7 +205,7 @@ class StateUpdated(EventBase):
     transcript: str
     steps: list[Step] = []
     changes: list[StateChange] = []
-    question: str | None = None
+    awaits_answer: bool = False  # the summary ends with a question for the table
     notes: str | None = None  # replaces Agent's notes when set
 
 

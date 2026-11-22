@@ -39,6 +39,9 @@ class PlayerState(CamelModel):
     jail_turns: int = 0
     jail_cards: int = 0
     bankrupt: bool = False
+    place: int | None = None  # finishing place once out; 1 for the last one standing
+    paid_to_bank: int = 0  # running totals of what the player paid the bank and the pot
+    paid_to_pot: int = 0
 
 
 class PropertyState(CamelModel):

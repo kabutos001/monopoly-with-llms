@@ -32,7 +32,7 @@ const TurnConsole: FC<TurnConsoleProperties> = ({ game, table, actions }) => {
     <section className="flex min-h-0 flex-col items-center gap-5 overflow-y-auto rounded-lg border border-stone-300 bg-white p-6 shadow-sm">
       <TurnHeader state={state} />
       {state.mode === 'dynamic' ? (
-        <AgentReplyCard entry={latestAgentUpdate(game.log)} players={state.players} />
+        <AgentReplyCard entry={latestAgentUpdate(game.log)} />
       ) : (
         <ReadbackCard
           proposal={table.proposal}
@@ -62,7 +62,7 @@ const TurnConsole: FC<TurnConsoleProperties> = ({ game, table, actions }) => {
         <ModeToggle mode={state.mode} disabled={busy} onSwitch={actions.switchMode} />
         <BanterToggle on={table.banterOn} onToggle={actions.toggleBanter} />
         <UndoButton lastEntry={game.log.at(-1)} disabled={busy} onUndo={actions.undoLast} />
-        <ResetButton state={state} disabled={busy} onReset={actions.reset} />
+        <ResetButton gameId={game.gameId} state={state} disabled={busy} onReset={actions.reset} />
       </div>
     </section>
   );

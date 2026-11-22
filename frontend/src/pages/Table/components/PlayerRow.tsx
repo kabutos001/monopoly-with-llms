@@ -32,9 +32,9 @@ const PlayerRow: FC<PlayerRowProperties> = ({
       maxLength={30}
       placeholder="Name"
       aria-label={`Player ${index + 1} name`}
-      className="min-w-0 flex-1 rounded-md border border-stone-300 px-2 py-1"
+      className="min-w-0 flex-1 rounded-md border border-stone-300 px-2 py-1 hover:border-stone-400"
     />
-    <label className="flex items-center gap-1 text-sm text-emerald-700">
+    <label className="flex cursor-pointer items-center gap-1 text-sm text-emerald-700">
       <input
         type="radio"
         name="agent"

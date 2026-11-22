@@ -33,6 +33,22 @@ const SIGNED_EURO = new Intl.NumberFormat('de-DE', {
 
 export const formatEuro = (amount: number): string => EURO.format(amount);
 
+const ORDINAL = new Intl.PluralRules('en', { type: 'ordinal' });
+const ORDINAL_SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
+
+/** "1st", "2nd", "5th". */
+export const ordinal = (n: number): string => `${n}${ORDINAL_SUFFIX[ORDINAL.select(n)]}`;
+
+/** "winner", "bankrupt · 5th", or null while still playing. */
+export const placeLabel = (place: number | null): string | null =>
+  place === null ? null : place === 1 ? 'winner' : `bankrupt · ${ordinal(place)}`;
+
+/** First letter of a station or utility ("S" for Südbahnhof), for its tile; null otherwise. */
+export function tileLetter(index: number): string | null {
+  const square = BOARD[index];
+  return square?.group === 'station' || square?.group === 'utility' ? square.name[0] : null;
+}
+
 export const squareName = (index: number): string => BOARD[index]?.name ?? `#${index}`;
 
 export function playerName(id: string, players: Player[]): string {
@@ -56,6 +72,9 @@ function formatChange(change: EventChange, players: Player[]): string {
   if (field === 'position' && typeof after === 'number') {
     return `${name} → ${squareName(after)}`;
   }
+  if (field === 'place' && typeof after === 'number') {
+    return `${name} finishes ${ordinal(after)}`;
+  }
   if (field === 'owner') {
     const from = playerName(String(before ?? 'bank'), players);
     const to = playerName(String(after ?? 'bank'), players);
@@ -67,8 +86,9 @@ function formatChange(change: EventChange, players: Player[]): string {
 export const formatChanges = (changes: EventChange[], players: Player[]): string =>
   changes.map((change) => formatChange(change, players)).join(' · ');
 
+/** "1 House", "4 Houses", "Hotel", or "" for none. */
 export const houseLabel = (houses: number): string =>
-  houses === 5 ? 'Hotel' : houses > 0 ? `${houses}H` : '';
+  houses === 5 ? 'Hotel' : houses > 1 ? `${houses} Houses` : houses === 1 ? '1 House' : '';
 
 export function groupProperties(
   properties: Record<string, PropertyState>,
@@ -181,10 +201,6 @@ export function describeWaiting(state: GameState): string[] {
 export function latestAgentUpdate(log: LogEntry[]): LogEntry | undefined {
   return [...log].reverse().find((entry) => isStateUpdate(entry.event));
 }
-
-/** What the app says after Agent's update: its speech, then its question. */
-export const agentSpeech = (event: StateUpdatedEvent): string =>
-  [event.summary, event.question].filter(Boolean).join(' ');
 
 const seconds = (ms: number | undefined) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
 

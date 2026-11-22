@@ -9,13 +9,14 @@ import PlayerRow from './PlayerRow';
 import RuleInput from './RuleInput';
 
 interface ResetButtonProperties {
+  gameId: string;
   state: GameState;
   disabled: boolean;
   onReset: (setup: NewGameSetup) => void;
 }
 
 /** "New game…": a dialog for players, turn order, the AI seat and house rules. */
-const ResetButton: FC<ResetButtonProperties> = ({ state, disabled, onReset }) => {
+const ResetButton: FC<ResetButtonProperties> = ({ gameId, state, disabled, onReset }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const [form, dispatch] = useReducer(newGameReducer, state, formFromState);
   const problem = setupProblem(form);
@@ -96,7 +97,7 @@ const ResetButton: FC<ResetButtonProperties> = ({ state, disabled, onReset }) =>
             ))}
           </section>
           <p className="text-sm text-stone-500">
-            The current game is archived in saves/, not deleted.
+            The current game stays in saves/{gameId}/, nothing is deleted.
           </p>
           {problem && <p className="text-sm text-red-700">{problem}</p>}
           <div className="flex justify-end gap-3">

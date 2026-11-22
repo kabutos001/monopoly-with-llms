@@ -71,7 +71,7 @@ export interface BanterChapter {
 
 export type VoiceCommand = 'confirm' | 'reject' | 'undo';
 
-export type LogTab = 'events' | 'metrics';
+export type LogTab = 'events' | 'metrics' | 'expenses';
 
 export type Axis = 'x' | 'y';
 

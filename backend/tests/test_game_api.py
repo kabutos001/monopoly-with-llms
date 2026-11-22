@@ -50,12 +50,12 @@ def test_apply_persist_and_undo(client: TestClient) -> None:
     changes = response.json()['data']['entries'][0]['changes']
     assert {'target': 'bob', 'field': 'cash', 'before': 1400, 'after': 1384} in changes
 
-    reloaded = GameStore(store.path)
+    reloaded = GameStore(store.saves_dir)
     assert reloaded.state == store.state
 
     assert client.post('/api/game/undo').status_code == 200
-    assert GameStore(store.path).state is not None
-    assert GameStore(store.path).state.players[1].cash == 1400  # type: ignore[union-attr]
+    assert GameStore(store.saves_dir).state is not None
+    assert GameStore(store.saves_dir).state.players[1].cash == 1400  # type: ignore[union-attr]
 
 
 def test_illegal_batch_is_409_and_applies_nothing(client: TestClient) -> None:
@@ -66,7 +66,9 @@ def test_illegal_batch_is_409_and_applies_nothing(client: TestClient) -> None:
     )
     assert response.status_code == 409
     assert "not Alice's turn" in response.json()['message']
-    assert len(store.entries) == count and len(GameStore(store.path).entries) == count
+    assert (
+        len(store.entries) == count and len(GameStore(store.saves_dir).entries) == count
+    )
     assert store.state is not None and store.state.phase == 'pre-roll'
 
 

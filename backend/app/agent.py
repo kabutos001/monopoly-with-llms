@@ -1,7 +1,8 @@
 """Dynamic mode: Agent keeps the books.
 
 Agent gets the phrase, the state it wrote so far, the recent log and table talk, and
-answers with what it worked out: the steps, field changes, speech and maybe a question.
+answers with what it worked out: the steps, field changes and speech, which ends in a
+question when something is open.
 The app applies the changes as given and only checks that the state keeps its shape.
 """
 
@@ -32,7 +33,10 @@ class AgentReply(CamelModel):
     """Agent's answer to one phrase."""
 
     say: str = Field(
-        description='What you say to the table: short, in the language of the phrase.'
+        description=(
+            'What you say to the table: short, in the language of the phrase. If '
+            'something is open, end with your one short question; ask it only here.'
+        )
     )
     steps: list[Step] = Field(
         default=[],
@@ -44,8 +48,8 @@ class AgentReply(CamelModel):
     changes: list[StateChange] = Field(
         default=[], description='Field updates that make the state match the table.'
     )
-    question: str | None = Field(
-        default=None, description='One short question, or null if nothing is open.'
+    awaits_answer: bool = Field(
+        default=False, description='True when say ends with a question for the table.'
     )
     notes: str | None = Field(
         default=None, description='Replaces your private notes. Omit to keep them.'
@@ -80,8 +84,8 @@ does no arithmetic and checks no rules. What you write is the game.
 Players hold a button and tell you facts in short, often incomplete phrases. Work out \
 everything that must have happened for those facts to be true, including what nobody \
 mentioned, and update the state to match the table. If something can't be worked out, \
-apply what you're sure of and ask one short question; the answer comes with a later \
-phrase. Phrases may also correct you.
+apply what you're sure of and end what you say with one short question; the answer \
+comes with a later phrase. Phrases may also correct you.
 
 You are also a player: the one with isAgent true in the state. When a decision is \
 yours, make it in your own interest \
@@ -90,14 +94,16 @@ and include it in the update.
 Answer every phrase by calling {TOOL} once.
 
 Each change sets one field. Targets and their fields:
-- a player id: cash, position (board index), inJail, jailTurns, jailCards, bankrupt
+- a player id: cash, position (board index), inJail, jailTurns, jailCards, bankrupt, \
+paidToBank and paidToPot (running totals: add every payment the player makes to the \
+bank or into the Free Parking pot, such as purchases, buildings, taxes and fines)
 - "square:<index>": owner (player id; null returns it to the bank), houses (0-4, \
 5 = hotel), mortgaged
 - "bank": houses, hotels (buildings left in the bank), freeParkingPot
 - "game": currentPlayer, turn (counts every handover to the next player), phase \
 ("pre-roll" or "post-move"), doublesCount, lastRoll ([die, die] or null), pending \
 ({{"kind": "buy" or "auction", "square": index, "player": id or null}} or null)
-bank.balance is computed by the app.
+bank.balance and players' finishing places are computed by the app.
 
 The table plays the German classic edition with euro amounts. House rules are in the \
 state. Reference data:
@@ -116,8 +122,8 @@ def _log_line(entry: LogEntry) -> str:
         fields = event.model_dump_json(exclude={'id', 'timestamp', 'source', 'type'})
         return f'[{event.type}] {fields}'
     steps = '; '.join(step.text for step in event.steps)
-    asked = f' You asked: {event.question}' if event.question else ''
-    return f'«{event.transcript}» → {steps} → you said: {event.summary}{asked}'
+    waiting = ' (awaiting an answer)' if event.awaits_answer else ''
+    return f'«{event.transcript}» → {steps} → you said: {event.summary}{waiting}'
 
 
 def context(
@@ -149,7 +155,7 @@ def to_event(transcript: str, tool_input: Any, state: GameState) -> StateUpdated
         summary=reply.say,
         steps=reply.steps,
         changes=reply.changes,
-        question=reply.question,
+        awaits_answer=reply.awaits_answer,
         notes=reply.notes,
     )
     apply(state, event)
@@ -175,7 +181,10 @@ async def update(
         if not calls:
             # Words only, e.g. a question: log it as a reply that changes nothing.
             return StateUpdated(
-                source='agent', transcript=transcript, summary=text
+                source='agent',
+                transcript=transcript,
+                summary=text,
+                awaits_answer=text.rstrip().endswith('?'),
             ), None
         try:
             return to_event(transcript, calls[0].input, state), None

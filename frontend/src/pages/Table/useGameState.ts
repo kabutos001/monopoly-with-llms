@@ -18,14 +18,7 @@ import { SPOKEN } from './constants';
 import { INITIAL_TABLE_STATE, tableReducer } from './tableReducer';
 import type { GameActions, Status, TableState } from './types';
 import { useBanterMic } from './useBanterMic';
-import {
-  agentSpeech,
-  describeEntry,
-  isAgentReply,
-  isStateUpdate,
-  proposalSpeech,
-  voiceCommand,
-} from './utils';
+import { describeEntry, isAgentReply, isStateUpdate, proposalSpeech, voiceCommand } from './utils';
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -155,7 +148,7 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     setStatus('thinking');
     const game = await updateGame(text);
     dispatch({ type: 'GAME_LOADED', game });
-    if (isStateUpdate(game.entry.event)) await say(agentSpeech(game.entry.event));
+    if (isStateUpdate(game.entry.event)) await say(game.entry.event.summary);
   }
 
   async function handlePhrase(text: string) {

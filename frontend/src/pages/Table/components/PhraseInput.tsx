@@ -23,7 +23,7 @@ const PhraseInput: FC<PhraseInputProperties> = ({ disabled, onSubmit }) => {
         onChange={(event) => setPhrase(event.target.value)}
         placeholder="…or type a phrase, e.g. “Alice hat eine Sieben gewürfelt”"
         aria-label="Game input phrase"
-        className="flex-1 rounded-md border border-stone-300 px-3 py-2 focus:border-stone-900 focus:outline-none"
+        className="flex-1 rounded-md border border-stone-300 px-3 py-2 hover:border-stone-400 focus:border-stone-900 focus:outline-none"
       />
       <button
         type="submit"

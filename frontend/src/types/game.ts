@@ -54,6 +54,11 @@ export interface Player {
   jailTurns: number;
   jailCards: number;
   bankrupt: boolean;
+  /** Finishing place once out; 1 for the last one standing. */
+  place: number | null;
+  /** Running totals of what the player paid the bank and the Free Parking pot. */
+  paidToBank: number;
+  paidToPot: number;
 }
 
 export interface PropertyState {
@@ -142,6 +147,8 @@ export interface BanterLine {
 }
 
 export interface GameSnapshot {
+  /** The game's start time, also its folder name in saves/. */
+  gameId: string;
   state: GameState;
   log: LogEntry[];
   banter: BanterLine[];
@@ -166,7 +173,8 @@ export interface StateUpdatedEvent extends GameEvent {
   transcript: string;
   steps: Step[];
   changes: StateChange[];
-  question: string | null;
+  /** The summary ends with a question the table still has to answer. */
+  awaitsAnswer: boolean;
   notes: string | null;
 }
 
@@ -188,7 +196,7 @@ export interface MetricRecord {
   said?: number;
   inferred?: number;
   changes?: number;
-  question?: string | null;
+  awaitsAnswer?: boolean;
   invariantProblems?: string | null;
   removed?: string;
   secondsAfter?: number;

@@ -105,6 +105,7 @@ export const MODE_HINT: Record<GameMode, string> = {
 export const LOG_TABS: Record<LogTab, string> = {
   events: 'Event log',
   metrics: 'Metrics',
+  expenses: 'Expenses',
 };
 
 export const MIN_AUDIO_BYTES = 1200; // shorter recordings are taps, not speech

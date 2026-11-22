@@ -167,6 +167,25 @@ def test_bankruptcy_hands_assets_to_creditor() -> None:
     assert state.current_player == 'bob'
 
 
+def test_running_totals_and_places() -> None:
+    state = run(
+        started(),
+        DiceRolled(source='parser', player='alice', dice=(1, 2)),  # → 3 Turmstraße
+        PropertyBought(source='parser', player='alice', square=3),
+        TurnEnded(source='human', player='alice'),
+        DiceRolled(source='parser', player='bob', dice=(1, 3)),  # → 4 tax, 200 €
+    )
+    alice, bob = state.players[0], state.players[1]
+    assert (alice.paid_to_bank, bob.paid_to_bank) == (60, 200)
+    assert bob.paid_to_pot == 0
+
+    state = run(state, PlayerBankrupt(source='human', player='bob'))
+    assert [p.place for p in state.players] == [None, 3, None]
+    assert state.players[1].paid_to_bank == 200  # leftover cash is no expense
+    state = run(state, PlayerBankrupt(source='human', player='agent'))
+    assert [p.place for p in state.players] == [1, 3, 2]
+
+
 def test_trade_and_replay_round_trip() -> None:
     events = [
         START,

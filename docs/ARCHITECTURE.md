@@ -126,7 +126,7 @@ Database columns are `snake_case`; JSON fields are `camelCase` (`git_handle` -> 
 - **Model calls:** all three callers (`llm_parser.propose`, `decide.decide`, `agent.update`) go through `llm.run()`: system prompt, one user message, provider-neutral `Tool`s and a `judge` that checks each round's tool calls and returns the result or per-call feedback for a retry. The model name's prefix (`anthropic:` or `openai:`) picks the provider loop; provider errors become `ModelError` (502).
 - **Dynamic:** the agent (`app/agent.py`) keeps the books. Its `state_updated` events apply straight away, and undo is the only safety net. The checker runs silently; switching back to static runs it for real and blocks the switch (409) if the books are broken.
 
-**Persistence** (`app/game_store.py`): one game per process, saved as a JSON-lines event log in `SAVES_DIR` (gitignored `saves/` by default), with banter and per-phrase metrics in their own files.
+**Persistence** (`app/game_store.py`): one game per process. Each game has an id (its start time, e.g. `20261121-173649-988136`) and its own folder `SAVES_DIR/<id>/` (gitignored `saves/` by default) holding the JSON-lines event log, banter and per-phrase metrics. On startup the newest game is resumed; a new game gets a new folder and nothing is ever moved or deleted.
 
 **Game API** (`/api/game`):
 

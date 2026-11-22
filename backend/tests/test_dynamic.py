@@ -39,7 +39,7 @@ BOB_UPDATE = {
         {'target': 'game', 'field': 'phase', 'value': 'post-move'},
         {'target': 'game', 'field': 'lastRoll', 'value': [1, 2]},
     ],
-    'question': None,
+    'awaitsAnswer': False,
     'notes': 'Bob sammelt Pink.',
 }
 
@@ -61,7 +61,7 @@ def test_update_applies_as_given_and_replays() -> None:
     assert {'target': 'bob', 'field': 'cash', 'before': 1400, 'after': 1260} in [
         c.model_dump() for c in entry.changes
     ]
-    assert GameStore(store.path).state == after  # replay from disk
+    assert GameStore(store.saves_dir).state == after  # replay from disk
 
 
 def test_wrong_numbers_are_trusted_but_audited() -> None:

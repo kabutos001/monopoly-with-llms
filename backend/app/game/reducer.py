@@ -54,7 +54,16 @@ GAME = 'game'
 BUYABLE = ('street', 'station', 'utility')
 # What Agent may set in dynamic mode, per target. bank.balance stays app-computed.
 SETTABLE = {
-    'player': ('cash', 'position', 'in_jail', 'jail_turns', 'jail_cards', 'bankrupt'),
+    'player': (
+        'cash',
+        'position',
+        'in_jail',
+        'jail_turns',
+        'jail_cards',
+        'bankrupt',
+        'paid_to_bank',
+        'paid_to_pot',
+    ),
     'square': ('owner', 'houses', 'mortgaged'),
     BANK: ('houses', 'hotels', 'free_parking_pot'),
     GAME: ('current_player', 'turn', 'phase', 'doubles_count', 'last_roll', 'pending'),
@@ -106,12 +115,21 @@ def owned_property(state: GameState, player: PlayerState, square: int) -> Proper
 # --- money and movement ----------------------------------------------------
 
 
-def transfer(state: GameState, payer: str, payee: str, amount: int) -> None:
+def transfer(
+    state: GameState, payer: str, payee: str, amount: int, expense: bool = True
+) -> None:
     """Move money between players, the bank and the Free Parking pot.
 
     Players may go negative here (rent, tax, cards): that's a debt they must clear
     before ending their turn. Voluntary spending checks affordability separately.
+    An `expense` from a player to the bank or pot adds to the player's running totals.
     """
+    if expense and payer not in (BANK, POT) and amount > 0:
+        player = get_player(state, payer)
+        if payee == BANK:
+            player.paid_to_bank += amount
+        elif payee == POT:
+            player.paid_to_pot += amount
     for party, delta in ((payer, -amount), (payee, amount)):
         if party == BANK:
             state.bank.balance += delta
@@ -215,6 +233,19 @@ def apply_card(state: GameState, player: PlayerState, card: Card) -> None:
             hotels = sum(1 for p in mine if p.houses == 5)
             cost = houses * effect.per_house + hotels * effect.per_hotel
             transfer(state, player.id, fee_payee(state), cost)
+
+
+def assign_places(state: GameState) -> None:
+    """Players out get the place they finished in; the last one standing gets 1st.
+
+    Players out in the same event share a place.
+    """
+    active = [p for p in state.players if not p.bankrupt]
+    for player in state.players:
+        if player.bankrupt:
+            player.place = player.place or len(active) + 1
+        else:
+            player.place = 1 if len(active) == 1 else None
 
 
 def next_turn(state: GameState) -> None:
@@ -565,11 +596,14 @@ def bankrupt(state: GameState, event: PlayerBankrupt) -> None:
 
     # Cash may be negative: the creditor already received the full debt, so this
     # claws back the shortfall and leaves the creditor with exactly the assets.
-    transfer(state, player.id, creditor.id if creditor else BANK, player.cash)
+    transfer(
+        state, player.id, creditor.id if creditor else BANK, player.cash, expense=False
+    )
     if creditor:
         creditor.jail_cards += player.jail_cards
     player.jail_cards = 0
     player.bankrupt = True
+    assign_places(state)
     if state.pending and state.pending.player == player.id:
         state.pending = None
     if state.pending and state.pending.bidder == player.id:
@@ -627,6 +661,7 @@ def update_state(state: GameState, event: StateUpdated) -> GameState:
         raise IllegalEvent(f'Invalid {location}: {first["msg"]}') from error
     pot = new.bank.free_parking_pot
     new.bank.balance = -(sum(p.cash for p in new.players) + pot)
+    assign_places(new)
     return new
 
 
@@ -732,6 +767,7 @@ def diff(before: GameState | None, after: GameState) -> list[EventChange]:
         'jail_turns',
         'jail_cards',
         'bankrupt',
+        'place',
     )
     for old_player, new_player in zip(before.players, after.players, strict=True):
         for field in player_fields:

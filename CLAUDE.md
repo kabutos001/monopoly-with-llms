@@ -397,7 +397,8 @@ backend/
 │   ├── schemas.py        # Pydantic schemas
 │   └── routers/          # API routers
 │       ├── __init__.py
-│       └── team_members.py
+│       ├── game.py
+│       └── voice.py
 ├── alembic/              # Database migrations
 ├── tests/                # Tests
 ├── pyproject.toml        # Python dependencies

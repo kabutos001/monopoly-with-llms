@@ -6,7 +6,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .errors import register_exception_handlers
 from .routers.game import router as game_router
-from .routers.team_members import router as team_members_router
 from .routers.voice import router as voice_router
 
 # Import our routers here
@@ -47,6 +46,5 @@ def health_check() -> dict[str, str]:
 
 # Include our routers here
 # app.include_router(example_router)
-app.include_router(team_members_router)
 app.include_router(game_router)
 app.include_router(voice_router)

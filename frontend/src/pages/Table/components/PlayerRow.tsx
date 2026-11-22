@@ -5,7 +5,7 @@ import type { NewGameAction } from '../types';
 interface PlayerRowProperties {
   index: number;
   name: string;
-  isFable: boolean;
+  isAgent: boolean;
   isFirst: boolean;
   isLast: boolean;
   canRemove: boolean;
@@ -18,7 +18,7 @@ const ICON_BUTTON = 'rounded px-2 text-stone-500 hover:bg-stone-100 disabled:opa
 const PlayerRow: FC<PlayerRowProperties> = ({
   index,
   name,
-  isFable,
+  isAgent,
   isFirst,
   isLast,
   canRemove,
@@ -32,14 +32,14 @@ const PlayerRow: FC<PlayerRowProperties> = ({
       maxLength={30}
       placeholder="Name"
       aria-label={`Player ${index + 1} name`}
-      className="min-w-0 flex-1 rounded-md border border-stone-300 px-2 py-1"
+      className="min-w-0 flex-1 rounded-md border border-stone-300 px-2 py-1 hover:border-stone-400"
     />
-    <label className="flex items-center gap-1 text-sm text-emerald-700">
+    <label className="flex cursor-pointer items-center gap-1 text-sm text-emerald-700">
       <input
         type="radio"
-        name="fable"
-        checked={isFable}
-        onChange={() => dispatch({ type: 'FABLE_SET', index })}
+        name="agent"
+        checked={isAgent}
+        onChange={() => dispatch({ type: 'AGENT_SET', index })}
       />
       AI
     </label>

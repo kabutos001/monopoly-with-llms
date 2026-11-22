@@ -26,9 +26,13 @@ class Settings:
 
         # Optional: Anthropic API key
         self.anthropic_api_key = os.getenv('ANTHROPIC_API_KEY')
-        # Dynamic mode bookkeeper. Haiku stands in for Fable during development.
-        self.fable_model = os.getenv('FABLE_MODEL', 'claude-haiku-5-5')
-        self.fable_effort = os.getenv('FABLE_EFFORT', 'high')
+        # Models as "<provider>:<model>" (anthropic or openai, see app/llm.py).
+        # Static-mode phrase parser.
+        self.parser_model = os.getenv('PARSER_MODEL', 'anthropic:claude-haiku-5-5')
+        # Agent: dynamic-mode bookkeeper and static-mode player. Haiku stands in
+        # during development.
+        self.agent_model = os.getenv('AGENT_MODEL', 'anthropic:claude-haiku-5-5')
+        self.agent_effort = os.getenv('AGENT_EFFORT', 'high')
 
         # ElevenLabs voice (same setup as the hackathon_syn project)
         self.elevenlabs_api_key = os.getenv('ELEVENLABS_API_KEY')

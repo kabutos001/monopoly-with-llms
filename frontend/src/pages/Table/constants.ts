@@ -29,8 +29,8 @@ export const GROUP_SWATCH: Record<ColorGroup, string> = {
 
 export const SOURCE_COLOR: Record<EventSource, string> = {
   human: 'text-sky-700',
-  haiku: 'text-violet-700',
-  fable: 'text-emerald-700',
+  parser: 'text-violet-700',
+  agent: 'text-emerald-700',
   app: 'text-stone-500',
 };
 
@@ -53,8 +53,8 @@ export const STATUS_LABEL: Record<Status, string> = {
   loading: 'Loading game…',
   idle: 'Ready',
   transcribing: 'Transcribing…',
-  parsing: 'Haiku is reading the phrase…',
-  thinking: 'Fable is working it out…',
+  parsing: 'The parser is reading the phrase…',
+  thinking: 'The agent is working it out…',
   applying: 'Applying…',
   speaking: 'Speaking…',
 };
@@ -98,13 +98,14 @@ export const MODE_LABEL: Record<GameMode, string> = {
 };
 
 export const MODE_HINT: Record<GameMode, string> = {
-  static: 'The app computes and checks the rules; Haiku only parses, the table confirms.',
-  dynamic: 'Fable works out what happened and keeps the books; undo is the only safety net.',
+  static: 'The app computes and checks the rules; the parser only parses, the table confirms.',
+  dynamic: 'The agent works out what happened and keeps the books; undo is the only safety net.',
 };
 
 export const LOG_TABS: Record<LogTab, string> = {
   events: 'Event log',
   metrics: 'Metrics',
+  expenses: 'Expenses',
 };
 
 export const MIN_AUDIO_BYTES = 1200; // shorter recordings are taps, not speech

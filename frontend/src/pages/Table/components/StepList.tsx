@@ -6,7 +6,7 @@ interface StepListProperties {
   steps: Step[];
 }
 
-/** Fable's worked-out steps; inferred ones are dimmed and marked. */
+/** Agent's worked-out steps; inferred ones are dimmed and marked. */
 const StepList: FC<StepListProperties> = ({ steps }) => (
   <ol className="flex flex-col gap-0.5">
     {steps.map((step, index) => (

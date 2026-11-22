@@ -18,7 +18,7 @@ class EventBase(CamelModel):
 
     id: int = 0  # assigned when appended to the log
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    source: Literal['human', 'haiku', 'fable', 'app']  # app: inferred by the app
+    source: Literal['human', 'parser', 'agent', 'app']  # app: inferred by the app
     summary: str = ''  # the readback sentence the table confirmed
 
 
@@ -27,7 +27,7 @@ class NewPlayer(CamelModel):
 
     id: str
     name: str
-    is_fable: bool = False
+    is_agent: bool = False
 
 
 class GameStarted(EventBase):
@@ -111,7 +111,7 @@ class BidPlaced(EventBase):
 
 
 class TradeCompleted(EventBase):
-    """A trade between two humans, confirmed by both. Trades with Fable use offers."""
+    """A trade between two humans, confirmed by both. Trades with Agent use offers."""
 
     type: Literal['trade_completed'] = 'trade_completed'
     player_a: str
@@ -184,7 +184,7 @@ class TurnEnded(EventBase):
 
 
 class Step(CamelModel):
-    """One thing that happened, as Fable worked it out."""
+    """One thing that happened, as Agent worked it out."""
 
     text: str
     kind: Literal['said', 'inferred']
@@ -199,14 +199,14 @@ class StateChange(CamelModel):
 
 
 class StateUpdated(EventBase):
-    """Dynamic mode: Fable's reading of one phrase, applied as is. Summary: speech."""
+    """Dynamic mode: Agent's reading of one phrase, applied as is. Summary: speech."""
 
     type: Literal['state_updated'] = 'state_updated'
     transcript: str
     steps: list[Step] = []
     changes: list[StateChange] = []
-    question: str | None = None
-    notes: str | None = None  # replaces Fable's notes when set
+    awaits_answer: bool = False  # the summary ends with a question for the table
+    notes: str | None = None  # replaces Agent's notes when set
 
 
 class ModeSwitched(EventBase):
@@ -216,11 +216,11 @@ class ModeSwitched(EventBase):
     mode: Mode
 
 
-class FableReplied(EventBase):
-    """Fable answered a decision, after its actions. Summary: what it said."""
+class AgentReplied(EventBase):
+    """Agent answered a decision, after its actions. Summary: what it said."""
 
-    type: Literal['fable_replied'] = 'fable_replied'
-    notes: str | None = None  # replaces Fable's notes when set
+    type: Literal['agent_replied'] = 'agent_replied'
+    notes: str | None = None  # replaces Agent's notes when set
 
 
 GameEvent = Annotated[
@@ -243,7 +243,7 @@ GameEvent = Annotated[
     | Payment
     | PlayerBankrupt
     | TurnEnded
-    | FableReplied
+    | AgentReplied
     | StateUpdated
     | ModeSwitched,
     Field(discriminator='type'),

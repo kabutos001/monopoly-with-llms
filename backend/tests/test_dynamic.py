@@ -1,6 +1,6 @@
-"""Dynamic mode: Fable's updates are applied as given, the checker only audits.
+"""Dynamic mode: Agent's updates are applied as given, the checker only audits.
 
-No network calls: Fable's tool input is fed in directly.
+No network calls: Agent's tool input is fed in directly.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from app.fable import TOOLS, context, to_event
+from app.agent import TOOLS, context, to_event
 from app.game.events import StateUpdated
 from app.game.reducer import IllegalEvent, apply
 from app.game_store import GameStore, store
@@ -39,7 +39,7 @@ BOB_UPDATE = {
         {'target': 'game', 'field': 'phase', 'value': 'post-move'},
         {'target': 'game', 'field': 'lastRoll', 'value': [1, 2]},
     ],
-    'question': None,
+    'awaitsAnswer': False,
     'notes': 'Bob sammelt Pink.',
 }
 
@@ -56,12 +56,12 @@ def test_update_applies_as_given_and_replays() -> None:
     bob = after.players[1]
     assert (bob.position, bob.cash) == (11, 1260)
     assert after.properties[11].owner == 'bob' and after.phase == 'post-move'
-    assert after.last_roll == (1, 2) and after.fable_notes == 'Bob sammelt Pink.'
+    assert after.last_roll == (1, 2) and after.agent_notes == 'Bob sammelt Pink.'
     assert after.bank.balance == -sum(p.cash for p in after.players)
     assert {'target': 'bob', 'field': 'cash', 'before': 1400, 'after': 1260} in [
         c.model_dump() for c in entry.changes
     ]
-    assert GameStore(store.path).state == after  # replay from disk
+    assert GameStore(store.saves_dir).state == after  # replay from disk
 
 
 def test_wrong_numbers_are_trusted_but_audited() -> None:
@@ -102,7 +102,7 @@ def test_modes_keep_their_own_inputs(client: TestClient) -> None:
     assert client.post('/api/game/proposals', json={'text': 'x'}).status_code == 409
     client.post('/api/game/mode', json={'mode': 'static'})
     with pytest.raises(IllegalEvent):
-        apply(state(), StateUpdated(source='fable', transcript='x'))
+        apply(state(), StateUpdated(source='agent', transcript='x'))
 
 
 def test_switch_to_static_audits_the_books(client: TestClient) -> None:
@@ -130,8 +130,58 @@ def test_undo_and_metrics(client: TestClient) -> None:
 
 
 def test_prompt_parts() -> None:
-    json.dumps(TOOLS)
+    json.dumps(TOOLS[0].schema)
     store.append([to_event('Bob hat drei und kauft', BOB_UPDATE, state())])
-    text = context('Fable hat acht', state(), store.entries, store.banter)
+    text = context('Agent hat acht', state(), store.entries, store.banter)
     assert '«Bob hat drei und kauft» → Bob würfelt 1 und 2; Bob kauft' in text
-    assert text.endswith('Phrase: «Fable hat acht»')
+    assert text.endswith('Phrase: «Agent hat acht»')
+
+
+async def test_openai_retries_a_bad_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openai.types.responses import Response
+
+    from app import llm
+    from app.agent import update
+    from app.config import settings
+
+    bad = {'say': '', 'changes': [{'target': 'bob', 'field': 'name', 'value': 'X'}]}
+    replies = [bad, BOB_UPDATE]
+    sent: list[dict] = []
+
+    async def create(**kwargs):  # type: ignore[no-untyped-def]
+        sent.append(kwargs)
+        call = {
+            'type': 'function_call',
+            'call_id': f'call_{len(sent)}',
+            'name': 'update_game',
+            'arguments': json.dumps(replies.pop(0)),
+        }
+        return Response.construct(
+            id=f'resp_{len(sent)}',
+            model='gpt-test',
+            status='completed',
+            output=[call],
+            usage={
+                'input_tokens': 100,
+                'output_tokens': 10,
+                'total_tokens': 110,
+                'input_tokens_details': {'cached_tokens': 60},
+                'output_tokens_details': {'reasoning_tokens': 0},
+            },
+        )
+
+    class Fake:
+        class responses:  # noqa: N801
+            pass
+
+    Fake.responses.create = staticmethod(create)  # type: ignore[attr-defined]
+    monkeypatch.setattr(llm, 'openai_client', lambda: Fake)
+    monkeypatch.setattr(settings, 'agent_model', 'openai:gpt-test')
+
+    event, usage = await update('Bob kauft', state(), [], [])
+    assert event.summary == BOB_UPDATE['say']
+    assert (usage.attempts, usage.input_tokens, usage.cache_read_tokens) == (2, 80, 120)
+    assert sent[0]['model'] == 'gpt-test'
+    [retry] = sent[1]['input']
+    assert sent[1]['previous_response_id'] == 'resp_1'
+    assert retry['type'] == 'function_call_output' and retry['call_id'] == 'call_1'

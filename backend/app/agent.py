@@ -1,15 +1,15 @@
-"""Dynamic mode: Fable keeps the books.
+"""Dynamic mode: Agent keeps the books.
 
-Fable gets the phrase, the state it wrote so far, the recent log and table talk, and
-answers with what it worked out: the steps, field changes, speech and maybe a question.
+Agent gets the phrase, the state it wrote so far, the recent log and table talk, and
+answers with what it worked out: the steps, field changes and speech, which ends in a
+question when something is open.
 The app applies the changes as given and only checks that the state keeps its shape.
 """
 
 import json
 import logging
-from typing import Any, Literal, cast
+from typing import Any
 
-from anthropic.types import MessageParam, ToolParam
 from pydantic import Field, ValidationError
 
 from .config import settings
@@ -19,23 +19,24 @@ from .game.events import StateChange, StateUpdated, Step
 from .game.reducer import IllegalEvent, apply
 from .game.state import GameState
 from .game_store import BanterLine, LogEntry
-from .haiku import Usage, client
+from .llm import Call, Feedback, Refused, Tool, Usage, run
 
 logger = logging.getLogger(__name__)
 
 TOOL = 'update_game'
 MAX_ROUNDS = 3  # first try plus two retries when the update doesn't fit the state
-HISTORY = 10  # recent log entries Fable sees
-TALK = 15  # recent banter lines Fable sees
-
-Effort = Literal['low', 'medium', 'high', 'xhigh', 'max']
+HISTORY = 10  # recent log entries Agent sees
+TALK = 15  # recent banter lines Agent sees
 
 
-class FableReply(CamelModel):
-    """Fable's answer to one phrase."""
+class AgentReply(CamelModel):
+    """Agent's answer to one phrase."""
 
     say: str = Field(
-        description='What you say to the table: short, in the language of the phrase.'
+        description=(
+            'What you say to the table: short, in the language of the phrase. If '
+            'something is open, end with your one short question; ask it only here.'
+        )
     )
     steps: list[Step] = Field(
         default=[],
@@ -47,20 +48,20 @@ class FableReply(CamelModel):
     changes: list[StateChange] = Field(
         default=[], description='Field updates that make the state match the table.'
     )
-    question: str | None = Field(
-        default=None, description='One short question, or null if nothing is open.'
+    awaits_answer: bool = Field(
+        default=False, description='True when say ends with a question for the table.'
     )
     notes: str | None = Field(
         default=None, description='Replaces your private notes. Omit to keep them.'
     )
 
 
-TOOLS: list[ToolParam] = [
-    {
-        'name': TOOL,
-        'description': 'Record your reading of the phrase and update the game state.',
-        'input_schema': FableReply.model_json_schema(),
-    }
+TOOLS = [
+    Tool(
+        TOOL,
+        'Record your reading of the phrase and update the game state.',
+        AgentReply.model_json_schema(),
+    )
 ]
 
 
@@ -76,30 +77,33 @@ def _cards() -> str:
 
 
 SYSTEM_PROMPT = f"""\
-You are Fable. You play Monopoly with friends at a physical table, and you also keep \
+You play Monopoly with friends at a physical table, and you also keep \
 the books: the screen next to the board shows the game state you maintain. The app \
 does no arithmetic and checks no rules. What you write is the game.
 
 Players hold a button and tell you facts in short, often incomplete phrases. Work out \
 everything that must have happened for those facts to be true, including what nobody \
 mentioned, and update the state to match the table. If something can't be worked out, \
-apply what you're sure of and ask one short question; the answer comes with a later \
-phrase. Phrases may also correct you.
+apply what you're sure of and end what you say with one short question; the answer \
+comes with a later phrase. Phrases may also correct you.
 
-You are also the player Fable. When a decision is yours, make it in your own interest \
+You are also a player: the one with isAgent true in the state. When a decision is \
+yours, make it in your own interest \
 and include it in the update.
 
 Answer every phrase by calling {TOOL} once.
 
 Each change sets one field. Targets and their fields:
-- a player id: cash, position (board index), inJail, jailTurns, jailCards, bankrupt
+- a player id: cash, position (board index), inJail, jailTurns, jailCards, bankrupt, \
+paidToBank and paidToPot (running totals: add every payment the player makes to the \
+bank or into the Free Parking pot, such as purchases, buildings, taxes and fines)
 - "square:<index>": owner (player id; null returns it to the bank), houses (0-4, \
 5 = hotel), mortgaged
 - "bank": houses, hotels (buildings left in the bank), freeParkingPot
 - "game": currentPlayer, turn (counts every handover to the next player), phase \
 ("pre-roll" or "post-move"), doublesCount, lastRoll ([die, die] or null), pending \
 ({{"kind": "buy" or "auction", "square": index, "player": id or null}} or null)
-bank.balance is computed by the app.
+bank.balance and players' finishing places are computed by the app.
 
 The table plays the German classic edition with euro amounts. House rules are in the \
 state. Reference data:
@@ -118,8 +122,8 @@ def _log_line(entry: LogEntry) -> str:
         fields = event.model_dump_json(exclude={'id', 'timestamp', 'source', 'type'})
         return f'[{event.type}] {fields}'
     steps = '; '.join(step.text for step in event.steps)
-    asked = f' You asked: {event.question}' if event.question else ''
-    return f'«{event.transcript}» → {steps} → you said: {event.summary}{asked}'
+    waiting = ' (awaiting an answer)' if event.awaits_answer else ''
+    return f'«{event.transcript}» → {steps} → you said: {event.summary}{waiting}'
 
 
 def context(
@@ -144,14 +148,14 @@ def to_event(transcript: str, tool_input: Any, state: GameState) -> StateUpdated
 
     Raises ValidationError or IllegalEvent.
     """
-    reply = FableReply.model_validate(tool_input)
+    reply = AgentReply.model_validate(tool_input)
     event = StateUpdated(
-        source='fable',
+        source='agent',
         transcript=transcript,
         summary=reply.say,
         steps=reply.steps,
         changes=reply.changes,
-        question=reply.question,
+        awaits_answer=reply.awaits_answer,
         notes=reply.notes,
     )
     apply(state, event)
@@ -164,59 +168,47 @@ async def update(
     entries: list[LogEntry],
     banter: list[BanterLine],
 ) -> tuple[StateUpdated, Usage]:
-    """Ask Fable for the update behind `transcript`.
+    """Ask Agent for the update behind `transcript`.
 
-    Raises IllegalEvent when no valid update comes back; anthropic errors pass through.
+    Raises IllegalEvent when no valid update comes back; ModelError when the call fails.
     """
-    usage = Usage()
-    messages: list[MessageParam] = [
-        {'role': 'user', 'content': context(transcript, state, entries, banter)}
-    ]
     problem = 'no answer'
-    for _ in range(MAX_ROUNDS):
-        response = await client().messages.create(
-            model=settings.fable_model,
-            max_tokens=16000,
-            output_config={'effort': cast(Effort, settings.fable_effort)},
-            system=[
-                {
-                    'type': 'text',
-                    'text': SYSTEM_PROMPT,
-                    'cache_control': {'type': 'ephemeral'},
-                }
-            ],
-            tools=TOOLS,
-            tool_choice={'type': 'auto', 'disable_parallel_tool_use': True},
-            messages=messages,
-        )
-        usage.add(response)
-        if response.stop_reason == 'refusal':
-            raise IllegalEvent('Fable declined this input')
-        call = next((b for b in response.content if b.type == 'tool_use'), None)
-        if call is None:
+
+    def judge(
+        calls: list[Call], text: str
+    ) -> tuple[StateUpdated | None, Feedback | None]:
+        nonlocal problem
+        if not calls:
             # Words only, e.g. a question: log it as a reply that changes nothing.
-            text = ' '.join(b.text for b in response.content if b.type == 'text')
             return StateUpdated(
-                source='fable', transcript=transcript, summary=text.strip()
-            ), usage
+                source='agent',
+                transcript=transcript,
+                summary=text,
+                awaits_answer=text.rstrip().endswith('?'),
+            ), None
         try:
-            return to_event(transcript, call.input, state), usage
+            return to_event(transcript, calls[0].input, state), None
         except (ValidationError, IllegalEvent) as error:
             problem = str(error)
-            logger.info('Fable update rejected: %s', problem)
-        messages += [
-            {'role': 'assistant', 'content': response.content},
-            {
-                'role': 'user',
-                'content': [
-                    {
-                        'type': 'tool_result',
-                        'tool_use_id': call.id,
-                        'content': f'Not applied: {problem} Call {TOOL} again with '
-                        'the complete corrected update.',
-                        'is_error': True,
-                    }
-                ],
-            },
-        ]
-    raise IllegalEvent(f'Fable could not produce a valid update: {problem}')
+            logger.info('Agent update rejected: %s', problem)
+        retry = (
+            f'Not applied: {problem} Call {TOOL} again with the complete corrected '
+            'update.'
+        )
+        return None, [(retry, True)]
+
+    try:
+        event, usage = await run(
+            settings.agent_model,
+            system=SYSTEM_PROMPT,
+            user=context(transcript, state, entries, banter),
+            tools=TOOLS,
+            judge=judge,
+            effort=settings.agent_effort,
+            rounds=MAX_ROUNDS,
+        )
+    except Refused as error:
+        raise IllegalEvent('Agent declined this input') from error
+    if event is None:
+        raise IllegalEvent(f'Agent could not produce a valid update: {problem}')
+    return event, usage

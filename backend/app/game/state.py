@@ -7,7 +7,7 @@ from pydantic import Field
 from .base import CamelModel
 
 Phase = Literal['pre-roll', 'post-move']
-# static: the reducer computes and enforces everything. dynamic: Fable keeps the books.
+# static: the reducer computes and enforces everything. dynamic: Agent keeps the books.
 Mode = Literal['static', 'dynamic']
 
 
@@ -32,13 +32,16 @@ class PlayerState(CamelModel):
 
     id: str
     name: str
-    is_fable: bool = False
+    is_agent: bool = False
     cash: int = 0
     position: int = 0
     in_jail: bool = False
     jail_turns: int = 0
     jail_cards: int = 0
     bankrupt: bool = False
+    place: int | None = None  # finishing place once out; 1 for the last one standing
+    paid_to_bank: int = 0  # running totals of what the player paid the bank and the pot
+    paid_to_pot: int = 0
 
 
 class PropertyState(CamelModel):
@@ -99,7 +102,7 @@ class GameState(CamelModel):
     last_roll: tuple[int, int] | None = None
     pending: Pending | None = None
     offer: TradeOffer | None = None
-    fable_notes: str = ''
+    agent_notes: str = ''
     mode: Mode = 'static'
 
 

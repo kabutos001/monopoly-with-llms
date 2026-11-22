@@ -79,6 +79,11 @@ Key points:
 - Use `async def` only for handlers doing genuinely concurrent external I/O: LLM/API calls over HTTP (`httpx`, `anthropic`), or WebSocket endpoints
 - Never mix: do not `await` a synchronous `Session` call
 
+### LLM Calls
+
+- Go through `app.llm.run()`, never an SDK client directly: pass provider-neutral `Tool`s and a `judge` that returns the result plus per-call feedback (or `None` when done)
+- Model names are `<provider>:<model>` settings (`anthropic:` or `openai:`); catch `ModelError` (→ 502) and `Refused`
+
 ### Pydantic Schemas
 
 Location: `/backend/app/schemas.py`

@@ -43,7 +43,7 @@ class BanterLine(CamelModel):
     text: str
 
 
-DEFAULT_PLAYERS = ['Alice', 'Bob', 'Fable']
+DEFAULT_PLAYERS = ['Alice', 'Bob', 'Agent']
 
 
 def player_id(name: str, index: int) -> str:
@@ -52,12 +52,12 @@ def player_id(name: str, index: int) -> str:
 
 
 def new_game_events(
-    names: list[str], fable: str | None = None, rules: HouseRules | None = None
+    names: list[str], agent: str | None = None, rules: HouseRules | None = None
 ) -> list[GameEvent]:
-    """A fresh game. Names in turn order; `fable` names the AI (default: "Fable")."""
-    fable = (fable or 'Fable').lower()
+    """A fresh game. Names in turn order; `agent` names the AI (default: "Agent")."""
+    agent = (agent or 'Agent').lower()
     players = [
-        NewPlayer(id=player_id(name, index), name=name, is_fable=name.lower() == fable)
+        NewPlayer(id=player_id(name, index), name=name, is_agent=name.lower() == agent)
         for index, name in enumerate(names, start=1)
     ]
     return [
@@ -90,33 +90,62 @@ def debug_events() -> list[GameEvent]:
         roll('bob', 3, 5),  # Elisenstraße
         buy('bob', 8),
         end('bob'),
-        roll('fable', 2, 3),  # Südbahnhof
-        buy('fable', 5),
-        end('fable'),
+        roll('agent', 2, 3),  # Südbahnhof
+        buy('agent', 5),
+        end('agent'),
         roll('alice', 4, 5),  # Elektrizitätswerk
         buy('alice', 12),
         end('alice'),
     ]
 
 
-class GameStore:
-    """Holds one game. Every change is written to disk before it's acknowledged."""
+GAME_ID_FORMAT = '%Y%m%d-%H%M%S-%f'  # the game's start time (UTC): unique, sortable
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.banter_path = path.with_name('banter.jsonl')
-        self.metrics_path = path.with_name('metrics.jsonl')
+
+class GameStore:
+    """Holds one game. Every change is written to disk before it's acknowledged.
+
+    Each game lives in its own folder `<saves_dir>/<game id>/` with its event log,
+    banter and metrics. On startup the newest game is resumed.
+    """
+
+    def __init__(self, saves_dir: Path) -> None:
+        self.saves_dir = saves_dir
         self.lock = threading.Lock()
         self.state: GameState | None = None
         self.entries: list[LogEntry] = []
         self.banter: list[BanterLine] = []
         self.metrics: list[dict[str, Any]] = []
-        if path.exists():
-            lines = path.read_text(encoding='utf-8').splitlines()
-            self._replay([EVENT_ADAPTER.validate_json(line) for line in lines if line])
+        folders = sorted(path.parent for path in saves_dir.glob('*/game.jsonl'))
+        if folders:
+            self._load(folders[-1])
         else:
-            self._replay(new_game_events(DEFAULT_PLAYERS))
-            self._rewrite()
+            self._start(new_game_events(DEFAULT_PLAYERS))
+
+    @property
+    def game_id(self) -> str:
+        """The current game's id, which is also its folder name."""
+        return self.folder.name
+
+    @property
+    def path(self) -> Path:
+        """The event log."""
+        return self.folder / 'game.jsonl'
+
+    @property
+    def banter_path(self) -> Path:
+        """Table talk outside the button."""
+        return self.folder / 'banter.jsonl'
+
+    @property
+    def metrics_path(self) -> Path:
+        """Per-phrase measurements and undos."""
+        return self.folder / 'metrics.jsonl'
+
+    def _load(self, folder: Path) -> None:
+        self.folder = folder
+        lines = self.path.read_text(encoding='utf-8').splitlines()
+        self._replay([EVENT_ADAPTER.validate_json(line) for line in lines if line])
         if self.banter_path.exists():
             lines = self.banter_path.read_text(encoding='utf-8').splitlines()
             self.banter = [
@@ -125,6 +154,15 @@ class GameStore:
         if self.metrics_path.exists():
             lines = self.metrics_path.read_text(encoding='utf-8').splitlines()
             self.metrics = [json.loads(line) for line in lines if line]
+
+    def _start(self, events: list[GameEvent]) -> None:
+        """Replay `events` as a new game in a folder of its own."""
+        self._replay(events)
+        self.folder = self.saves_dir / events[0].timestamp.strftime(GAME_ID_FORMAT)
+        self.folder.mkdir(parents=True)
+        self.banter, self.metrics = [], []
+        self._rewrite()
+        logger.info('Started game %s', self.game_id)
 
     def _replay(self, events: list[GameEvent]) -> None:
         self.state, self.entries = None, []
@@ -208,24 +246,14 @@ class GameStore:
                 file.write(json.dumps(record, ensure_ascii=False) + '\n')
 
     def reset(self, events: list[GameEvent] | None = None) -> None:
-        """Archive the current game, banter and metrics, then start `events`.
+        """Start `events` as a new game. The current one stays in its folder.
 
-        Raises IllegalEvent before archiving anything if `events` don't replay.
+        Raises IllegalEvent before touching anything if `events` don't replay.
         """
         events = events or new_game_events(DEFAULT_PLAYERS)
         replay(events)
         with self.lock:
-            stamp = datetime.now(UTC).strftime(
-                '%Y%m%d-%H%M%S-%f'
-            )  # unique: no overwrites
-            for path in (self.path, self.banter_path, self.metrics_path):
-                if path.exists():
-                    path.rename(path.with_name(f'{path.stem}-{stamp}.jsonl'))
-            self.banter, self.metrics = [], []
-            self._replay(events)
-            self._rewrite()
-            logger.info('Started a new game at %s', self.path)
+            self._start(events)
 
 
-# ponytail: one game per server process; add game ids when we need parallel games.
-store = GameStore(settings.saves_dir / 'game.jsonl')
+store = GameStore(settings.saves_dir)

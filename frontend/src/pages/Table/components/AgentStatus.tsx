@@ -2,10 +2,10 @@ import type { FC } from 'react';
 
 import type { GameMode } from '../../../types/game';
 
-interface FableStatusProperties {
+interface AgentStatusProperties {
   mode: GameMode;
   thinking: boolean;
-  /** Static mode: the decision waiting for Fable, or null. */
+  /** Static mode: the decision waiting for Agent, or null. */
   decision: string | null;
   lastSpeech: string | null;
   disabled: boolean;
@@ -13,12 +13,12 @@ interface FableStatusProperties {
 }
 
 function label(mode: GameMode, thinking: boolean, decision: string | null): string {
-  if (thinking) return 'Fable is thinking…';
-  if (mode === 'dynamic') return 'Fable keeps the books';
-  return decision ? 'Waiting for Fable' : 'Fable waits for its turn';
+  if (thinking) return 'The agent is thinking…';
+  if (mode === 'dynamic') return 'The agent keeps the books';
+  return decision ? 'Waiting for the agent' : 'The agent waits for its turn';
 }
 
-const FableStatus: FC<FableStatusProperties> = ({
+const AgentStatus: FC<AgentStatusProperties> = ({
   mode,
   thinking,
   decision,
@@ -40,7 +40,7 @@ const FableStatus: FC<FableStatusProperties> = ({
           title={decision}
           className="rounded border border-emerald-400 px-2 py-0.5 text-xs hover:bg-emerald-50 disabled:opacity-40"
         >
-          Ask Fable
+          Ask the agent
         </button>
       )}
     </div>
@@ -48,4 +48,4 @@ const FableStatus: FC<FableStatusProperties> = ({
   </div>
 );
 
-export default FableStatus;
+export default AgentStatus;

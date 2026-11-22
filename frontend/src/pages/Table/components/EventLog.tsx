@@ -5,6 +5,7 @@ import type { LogTab } from '../types';
 import { useMetrics } from '../useMetrics';
 import { useScrollToBottom } from '../useScrollToBottom';
 import EventLine from './EventLine';
+import ExpensesTable from './ExpensesTable';
 import LogTabs from './LogTabs';
 import MetricsLog from './MetricsLog';
 import Panel from './Panel';
@@ -18,7 +19,7 @@ interface EventLogProperties {
 const EventLog: FC<EventLogProperties> = ({ log, players, onUndoTo }) => {
   const [tab, setTab] = useState<LogTab>('events');
   const metrics = useMetrics(tab === 'metrics');
-  const count = tab === 'events' ? log.length : metrics.length;
+  const count = { events: log.length, metrics: metrics.length, expenses: 0 }[tab];
   const bodyRef = useScrollToBottom<HTMLDivElement>(`${tab}:${count}`);
 
   return (
@@ -29,8 +30,10 @@ const EventLog: FC<EventLogProperties> = ({ log, players, onUndoTo }) => {
             <EventLine key={entry.event.id} entry={entry} players={players} onUndoTo={onUndoTo} />
           ))}
         </ol>
-      ) : (
+      ) : tab === 'metrics' ? (
         <MetricsLog metrics={metrics} />
+      ) : (
+        <ExpensesTable players={players} />
       )}
     </Panel>
   );

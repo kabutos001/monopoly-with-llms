@@ -1,8 +1,8 @@
 """Game API: read the state, turn phrases into game changes, apply, undo, switch mode.
 
-Static mode: Haiku proposes events, the table confirms, the reducer applies them.
-Dynamic mode: Fable reads each phrase and its update is applied straight away.
-In static mode Fable plays too: `fableDecision` says when a decision waits for it.
+Static mode: the parser proposes events, the table confirms, the reducer applies them.
+Dynamic mode: Agent reads each phrase and its update is applied straight away.
+In static mode Agent plays too: `agentDecision` says when a decision waits for it.
 """
 
 import asyncio
@@ -10,11 +10,10 @@ import time
 from datetime import UTC, datetime
 from typing import Annotated
 
-import anthropic
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from pydantic import Field, StringConstraints, model_validator
 
-from .. import decide, fable
+from .. import agent, decide
 from ..config import settings
 from ..game.base import CamelModel
 from ..game.checker import InvariantViolation, check_invariants
@@ -28,17 +27,18 @@ from ..game_store import (
     player_id,
     store,
 )
-from ..haiku import MODEL, propose
+from ..llm import ModelError
+from ..llm_parser import propose
 from .voice import speaker_lines, transcribe
 
 router = APIRouter(prefix='/api/game', tags=['game'])
 
 # One phrase at a time: each update must see the state the previous one left.
-fable_lock = asyncio.Lock()
+agent_lock = asyncio.Lock()
 
 
 class ResetRequest(CamelModel):
-    """New game options. Players in turn order; `fable` names the AI player."""
+    """New game options. Players in turn order; `agent` names the AI player."""
 
     players: (
         list[
@@ -49,7 +49,7 @@ class ResetRequest(CamelModel):
         ]
         | None
     ) = Field(default=None, min_length=2, max_length=8)
-    fable: str | None = None  # default: the player called Fable
+    agent: str | None = None  # default: the player called Agent
     rules: HouseRules | None = None  # default: the official rules
     debug: bool = False  # start the seeded debug game instead
 
@@ -61,8 +61,8 @@ class ResetRequest(CamelModel):
         if len(set(ids)) != len(ids):
             raise ValueError('Player names must differ')
         lowered = [name.lower() for name in names]
-        if self.fable and self.fable.strip().lower() not in lowered:
-            raise ValueError(f'{self.fable} is not one of the players')
+        if self.agent and self.agent.strip().lower() not in lowered:
+            raise ValueError(f'{self.agent} is not one of the players')
         return self
 
 
@@ -91,10 +91,11 @@ def current_state() -> GameState:
 
 
 def snapshot() -> dict:
-    """State, full log, banter and Fable's waiting decision, as JSON-ready dicts."""
+    """Game id, state, log, banter and the agent's waiting decision, JSON-ready."""
     return {
+        'gameId': store.game_id,
         'state': current_state().model_dump(mode='json'),
-        'fableDecision': decide.decision(current_state(), store.entries),
+        'agentDecision': decide.decision(current_state(), store.entries),
         'log': [entry.model_dump(mode='json') for entry in store.entries],
         'banter': [line.model_dump(mode='json') for line in store.banter],
     }
@@ -108,13 +109,13 @@ def rejected(error: Exception) -> HTTPException:
     )
 
 
-def model_failed(error: anthropic.AnthropicError) -> HTTPException:
-    """502 for failed Claude calls."""
+def model_failed(error: ModelError) -> HTTPException:
+    """502 for failed model calls."""
     return HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
         detail={
-            'error': 'Claude call failed',
-            'message': f'{type(error).__name__}: {error}',
+            'error': 'Model call failed',
+            'message': str(error),
         },
     )
 
@@ -153,18 +154,18 @@ def get_game() -> dict:
 
 @router.post('/proposals')
 async def create_proposal(payload: PhraseRequest) -> dict:
-    """Static mode: Haiku proposes events for a phrase. Applies nothing."""
+    """Static mode: the parser proposes events for a phrase. Applies nothing."""
     require_mode('static')
     start = time.perf_counter()
     try:
         proposal, usage = await propose(payload.text, current_state())
-    except anthropic.AnthropicError as error:
+    except ModelError as error:
         raise model_failed(error) from error
     store.add_metric(
         {
             'kind': 'phrase',
             'mode': 'static',
-            'model': MODEL,
+            'model': settings.parser_model,
             'transcript': payload.text,
             'latencyMs': elapsed_ms(start),
             **usage.model_dump(),
@@ -179,22 +180,22 @@ async def create_proposal(payload: PhraseRequest) -> dict:
 
 @router.post('/updates', status_code=status.HTTP_201_CREATED)
 async def create_update(payload: PhraseRequest) -> dict:
-    """Dynamic mode: Fable reads a phrase and its update is applied right away."""
-    async with fable_lock:
+    """Dynamic mode: Agent reads a phrase and its update is applied right away."""
+    async with agent_lock:
         require_mode('dynamic')
         start = time.perf_counter()
         metric = {
             'kind': 'phrase',
             'mode': 'dynamic',
-            'model': settings.fable_model,
+            'model': settings.agent_model,
             'transcript': payload.text,
         }
         try:
-            event, usage = await fable.update(
+            event, usage = await agent.update(
                 payload.text, current_state(), store.entries, store.banter
             )
             [entry] = store.append([event])
-        except anthropic.AnthropicError as error:
+        except ModelError as error:
             raise model_failed(error) from error
         except (IllegalEvent, InvariantViolation) as error:
             store.add_metric(
@@ -215,7 +216,7 @@ async def create_update(payload: PhraseRequest) -> dict:
                 'said': sum(step.kind == 'said' for step in event.steps),
                 'inferred': sum(step.kind == 'inferred' for step in event.steps),
                 'changes': len(event.changes),
-                'question': event.question,
+                'awaitsAnswer': event.awaits_answer,
                 'invariantProblems': invariant_problems(current_state()),
             }
         )
@@ -225,10 +226,10 @@ async def create_update(payload: PhraseRequest) -> dict:
     }
 
 
-@router.post('/fable', status_code=status.HTTP_201_CREATED)
-async def create_fable_decision() -> dict:
-    """Static mode: Fable makes the decision waiting for it; its actions apply."""
-    async with fable_lock:
+@router.post('/agent', status_code=status.HTTP_201_CREATED)
+async def create_agent_decision() -> dict:
+    """Static mode: Agent makes the decision waiting for it; its actions apply."""
+    async with agent_lock:
         require_mode('static')
         ask = decide.decision(current_state(), store.entries)
         if ask is None:
@@ -237,13 +238,13 @@ async def create_fable_decision() -> dict:
                 'message': 'Nothing to decide',
             }
         start = time.perf_counter()
-        metric = {'kind': 'decision', 'mode': 'static', 'model': settings.fable_model}
+        metric = {'kind': 'decision', 'mode': 'static', 'model': settings.agent_model}
         try:
             events, usage = await decide.decide(
                 ask, current_state(), store.entries, store.banter
             )
             entries = store.append(events)
-        except anthropic.AnthropicError as error:
+        except ModelError as error:
             raise model_failed(error) from error
         except (IllegalEvent, InvariantViolation) as error:
             store.add_metric(
@@ -268,7 +269,7 @@ async def create_fable_decision() -> dict:
         )
     return {
         'data': {'entries': [e.model_dump(mode='json') for e in entries], **snapshot()},
-        'message': 'Fable decided',
+        'message': 'Agent decided',
     }
 
 
@@ -287,7 +288,7 @@ def create_events(events: list[GameEvent]) -> dict:
 
 @router.post('/mode', status_code=status.HTTP_201_CREATED)
 def switch_mode(payload: ModeRequest) -> dict:
-    """Switch mode. Into static mode, the checker audits Fable's books first (409)."""
+    """Switch mode. Into static mode, the checker audits Agent's books first (409)."""
     label = 'Dynamischer' if payload.mode == 'dynamic' else 'Statischer'
     event = ModeSwitched(source='human', mode=payload.mode, summary=f'{label} Modus')
     try:
@@ -301,7 +302,7 @@ def switch_mode(payload: ModeRequest) -> dict:
 def undo_events(payload: UndoRequest | None = None) -> dict:
     """Drop an event (default: the last) and everything after it, then replay.
 
-    If Fable acted after it, `fableDecision` is set again and the table asks Fable anew.
+    If Agent acted after it, `agentDecision` is set again and the table asks Agent anew.
     """
     try:
         removed = store.undo(payload.event_id if payload else None)
@@ -335,13 +336,13 @@ def get_metrics() -> dict:
 
 @router.post('/reset')
 def reset_game(payload: ResetRequest | None = None) -> dict:
-    """Archive the current game and start a new one (or the debug game)."""
+    """Start a new game (or the debug game). The current one stays in saves/."""
     options = payload or ResetRequest()
     events = (
         debug_events()
         if options.debug
         else new_game_events(
-            options.players or DEFAULT_PLAYERS, options.fable, options.rules
+            options.players or DEFAULT_PLAYERS, options.agent, options.rules
         )
     )
     try:

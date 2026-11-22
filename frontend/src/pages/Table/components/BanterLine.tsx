@@ -9,7 +9,7 @@ interface BanterLineProperties {
 }
 
 const BanterLine: FC<BanterLineProperties> = ({ line, players }) => (
-  <li>
+  <li className="-mx-1 rounded px-1 hover:bg-stone-100">
     <span className={`font-semibold ${playerColor(line.speaker, players)}`}>{line.speaker}:</span>{' '}
     {line.text}
   </li>

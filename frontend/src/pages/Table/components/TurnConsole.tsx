@@ -2,10 +2,10 @@ import type { FC } from 'react';
 
 import type { GameSnapshot } from '../../../types/game';
 import type { GameActions, TableState } from '../types';
-import { latestFableSpeech, latestFableUpdate } from '../utils';
+import { latestAgentSpeech, latestAgentUpdate } from '../utils';
+import AgentReplyCard from './AgentReplyCard';
+import AgentStatus from './AgentStatus';
 import BanterToggle from './BanterToggle';
-import FableReplyCard from './FableReplyCard';
-import FableStatus from './FableStatus';
 import ModeToggle from './ModeToggle';
 import PhraseInput from './PhraseInput';
 import PushToTalkButton from './PushToTalkButton';
@@ -32,7 +32,7 @@ const TurnConsole: FC<TurnConsoleProperties> = ({ game, table, actions }) => {
     <section className="flex min-h-0 flex-col items-center gap-5 overflow-y-auto rounded-lg border border-stone-300 bg-white p-6 shadow-sm">
       <TurnHeader state={state} />
       {state.mode === 'dynamic' ? (
-        <FableReplyCard entry={latestFableUpdate(game.log)} players={state.players} />
+        <AgentReplyCard entry={latestAgentUpdate(game.log)} />
       ) : (
         <ReadbackCard
           proposal={table.proposal}
@@ -50,19 +50,19 @@ const TurnConsole: FC<TurnConsoleProperties> = ({ game, table, actions }) => {
       />
       <VoiceStatus table={table} />
       <PhraseInput disabled={loading} onSubmit={actions.submitPhrase} />
-      <FableStatus
+      <AgentStatus
         mode={state.mode}
         thinking={table.status === 'thinking'}
-        decision={game.fableDecision}
-        lastSpeech={latestFableSpeech(game.log)}
+        decision={game.agentDecision}
+        lastSpeech={latestAgentSpeech(game.log)}
         disabled={busy}
-        onAsk={actions.askFable}
+        onAsk={actions.askAgent}
       />
       <div className="mt-auto flex flex-wrap items-center justify-center gap-4">
         <ModeToggle mode={state.mode} disabled={busy} onSwitch={actions.switchMode} />
         <BanterToggle on={table.banterOn} onToggle={actions.toggleBanter} />
         <UndoButton lastEntry={game.log.at(-1)} disabled={busy} onUndo={actions.undoLast} />
-        <ResetButton state={state} disabled={busy} onReset={actions.reset} />
+        <ResetButton gameId={game.gameId} state={state} disabled={busy} onReset={actions.reset} />
       </div>
     </section>
   );

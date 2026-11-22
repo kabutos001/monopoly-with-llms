@@ -190,9 +190,11 @@ docker compose logs -f
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5435/template_db
 PORT=3000
 CORS_ORIGIN=http://localhost:5173
-ANTHROPIC_API_KEY=...            # Haiku parses spoken game inputs; Fable in dynamic mode
-FABLE_MODEL=claude-haiku-5-5     # optional, dynamic-mode bookkeeper (swap in Fable here)
-FABLE_EFFORT=high                # optional, low | medium | high | xhigh | max
+ANTHROPIC_API_KEY=...            # for anthropic: models (the defaults)
+OPENAI_API_KEY=...               # for openai: models
+PARSER_MODEL=anthropic:claude-haiku-5-5  # optional, static-mode phrase parser
+AGENT_MODEL=anthropic:claude-haiku-5-5   # optional, the AI player in both modes, e.g. openai:gpt-6.2-astra
+AGENT_EFFORT=high                # optional, low | medium | high | xhigh | max
 SAVES_DIR=/path/to/saves         # optional, default <project root>/saves
 ELEVENLABS_API_KEY=...           # push-to-talk, banter mic and spoken readbacks
 ELEVENLABS_VOICE_ID=...          # optional, readback voice
@@ -203,7 +205,8 @@ A `.env` in the project root works too: `load_dotenv()` searches upward from the
 
 ### Dependencies
 
-- `anthropic`: official Claude SDK, used for Haiku parsing (static mode) and Fable's bookkeeping (dynamic mode).
+- `anthropic`: official Claude SDK, used for any model named `anthropic:<model>` (the defaults).
+- `openai`: official OpenAI SDK, used for any model named `openai:<model>`.
 
 ### Frontend (`frontend/.env`)
 

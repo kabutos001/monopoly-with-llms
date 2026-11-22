@@ -64,7 +64,7 @@ const ResetButton: FC<ResetButtonProperties> = ({ state, disabled, onReset }) =>
                   key={index}
                   index={index}
                   name={name}
-                  isFable={form.fable === index}
+                  isAgent={form.agent === index}
                   isFirst={index === 0}
                   isLast={index === form.players.length - 1}
                   canRemove={form.players.length > MIN_PLAYERS}

@@ -1,28 +1,27 @@
-"""Static mode: Fable makes its own decisions as a player.
+"""Static mode: Agent makes its own decisions as a player.
 
-The app works out when a decision waits for Fable (`decision`). Fable then gets the
+The app works out when a decision waits for Agent (`decision`). Agent then gets the
 rules, board and cards (a cached prefix), the full state, the recent log, this turn's
 table talk, its notes and the decision, and answers with one tool call: speech, actions
-and notes. Actions are events for Fable's player and go through the same reducer and
+and notes. Actions are events for Agent's player and go through the same reducer and
 checker as human inputs; a rejected action list gets up to two retries.
 """
 
 import logging
-from typing import Any, cast
+from typing import Any
 
-from anthropic.types import MessageParam, ToolParam
 from pydantic import ValidationError
 
+from .agent import HISTORY, _board, _cards, _log_line
 from .config import settings
-from .fable import HISTORY, Effort, _board, _cards, _log_line
 from .game.checker import InvariantViolation
 from .game.content import SQUARES
 from .game.events import (
     EVENT_ADAPTER,
+    AgentReplied,
     BidPlaced,
     BuyDeclined,
     EventBase,
-    FableReplied,
     GameEvent,
     HousesBuilt,
     HousesSold,
@@ -40,7 +39,8 @@ from .game.events import (
 from .game.reducer import IllegalEvent, apply
 from .game.state import GameState, PlayerState, TradeSide
 from .game_store import BanterLine, LogEntry
-from .haiku import APP_FIELDS, Usage, client
+from .llm import Call, Feedback, Refused, Tool, Usage, run
+from .llm_parser import APP_FIELDS
 
 logger = logging.getLogger(__name__)
 
@@ -85,11 +85,11 @@ def action_schema(model: type[EventBase]) -> tuple[dict[str, Any], dict[str, Any
 
 
 _schemas = [action_schema(model) for model in ACTIONS]
-TOOLS: list[ToolParam] = [
-    {
-        'name': TOOL,
-        'description': 'Say something to the table and make your moves.',
-        'input_schema': {
+TOOLS = [
+    Tool(
+        TOOL,
+        'Say something to the table and make your moves.',
+        {
             'type': 'object',
             'properties': {
                 'speech': {
@@ -109,11 +109,11 @@ TOOLS: list[ToolParam] = [
             'required': ['speech', 'actions'],
             '$defs': {k: v for _, defs in _schemas for k, v in defs.items()},
         },
-    }
+    )
 ]
 
 SYSTEM_PROMPT = f"""\
-You are Fable, a player in a Monopoly game with friends at a physical table. You play \
+You are a player in a Monopoly game with friends at a physical table. You play \
 to win. The app keeps the books and checks the rules; you make your own decisions and \
 talk to the table. A human moves your piece and rolls your dice; you never roll.
 
@@ -149,9 +149,9 @@ Cards:
 """
 
 
-def fable_player(state: GameState) -> PlayerState | None:
-    """Fable's player, if it's still in the game."""
-    return next((p for p in state.players if p.is_fable and not p.bankrupt), None)
+def agent_player(state: GameState) -> PlayerState | None:
+    """Agent's player, if it's still in the game."""
+    return next((p for p in state.players if p.is_agent and not p.bankrupt), None)
 
 
 def name(state: GameState, player_id: str | None) -> str:
@@ -180,29 +180,29 @@ def awaiting_card(player: PlayerState, entries: list[LogEntry]) -> bool:
 
 
 def decision(state: GameState, entries: list[LogEntry]) -> str | None:
-    """What Fable must decide now, or None. Fable answers each situation once."""
-    fable = fable_player(state)
+    """What Agent must decide now, or None. Agent answers each situation once."""
+    agent = agent_player(state)
     if (
-        fable is None
+        agent is None
         or state.mode != 'static'
-        or entries[-1].event.type == 'fable_replied'
+        or entries[-1].event.type == 'agent_replied'
     ):
         return None
     asks: list[str] = []
     pending, offer = state.pending, state.offer
-    if fable.cash < 0:
+    if agent.cash < 0:
         asks.append(
-            f'You owe {-fable.cash} €: sell buildings or mortgage to raise it, or '
+            f'You owe {-agent.cash} €: sell buildings or mortgage to raise it, or '
             'declare bankruptcy.'
         )
-    if pending and pending.kind == 'buy' and pending.player == fable.id:
+    if pending and pending.kind == 'buy' and pending.player == agent.id:
         square = SQUARES[pending.square]
         auction = ' and it goes to auction' if state.rules.auctions else ''
         asks.append(
             f'You landed on {square.name} ({square.index}). Buy it for '
             f'{square.price} € (property_bought) or decline (buy_declined){auction}.'
         )
-    if pending and pending.kind == 'auction' and pending.bidder != fable.id:
+    if pending and pending.kind == 'auction' and pending.bidder != agent.id:
         square = SQUARES[pending.square]
         high = (
             f'Highest bid: {pending.bid} € by {name(state, pending.bidder)}.'
@@ -213,21 +213,21 @@ def decision(state: GameState, entries: list[LogEntry]) -> str | None:
             f'{square.name} ({square.index}) is up for auction. {high} Bid more '
             '(bid_placed) or pass (no action).'
         )
-    if offer and offer.partner == fable.id:
+    if offer and offer.partner == agent.id:
         asks.append(
             f'{name(state, offer.player)} offers you a trade: you get '
             f'{describe_side(offer.gives)} and give {describe_side(offer.gets)}. '
             'Accept (trade_accepted) or decline (trade_declined).'
         )
-    if state.current_player == fable.id and pending is None:
-        if state.phase == 'pre-roll' and fable.in_jail:
+    if state.current_player == agent.id and pending is None:
+        if state.phase == 'pre-roll' and agent.in_jail:
             asks.append(
-                f'You are in jail, {fable.jail_turns} of {state.rules.max_jail_turns} '
+                f'You are in jail, {agent.jail_turns} of {state.rules.max_jail_turns} '
                 f'tries used. Pay the {state.rules.jail_fine} € fine (jail_fine_paid), '
-                f'use a card (jail_card_used; you have {fable.jail_cards}) or do '
+                f'use a card (jail_card_used; you have {agent.jail_cards}) or do '
                 'nothing and try for doubles.'
             )
-        if state.phase == 'post-move' and not awaiting_card(fable, entries):
+        if state.phase == 'post-move' and not awaiting_card(agent, entries):
             asks.append(
                 'Your move is done. You may build, sell, mortgage, unmortgage or offer '
                 'a trade, then end your turn (turn_ended).'
@@ -239,8 +239,8 @@ def context(
     ask: str, state: GameState, entries: list[LogEntry], banter: list[BanterLine]
 ) -> str:
     """The user message: state, recent log, table talk, notes and the decision."""
-    fable = fable_player(state)
-    assert fable is not None
+    agent = agent_player(state)
+    assert agent is not None
     log = '\n'.join(_log_line(e) for e in entries[-HISTORY:])
     talk = [b for b in banter if b.turn >= state.turn - 1][-TALK:]
     lines = '\n'.join(f'{b.speaker}: {b.text}' for b in talk) or '(none)'
@@ -248,24 +248,24 @@ def context(
         f'Game state:\n{state.model_dump_json()}\n\n'
         f'Recent log, oldest first:\n{log}\n\n'
         f'Table talk this turn and last (speaker labels are unreliable):\n{lines}\n\n'
-        f'You are player "{fable.id}". Your notes: {state.fable_notes or "(empty)"}\n\n'
+        f'You are player "{agent.id}". Your notes: {state.agent_notes or "(empty)"}\n\n'
         f'Decision: {ask}'
     )
 
 
 def to_events(tool_input: Any, state: GameState) -> list[GameEvent]:
-    """Turn Fable's reply into events and dry-run them. Raises on the first bad one."""
-    fable = fable_player(state)
-    assert fable is not None
+    """Turn Agent's reply into events and dry-run them. Raises on the first bad one."""
+    agent = agent_player(state)
+    assert agent is not None
     speech = str(tool_input.get('speech') or '')
     actions = tool_input.get('actions') or []
     if not isinstance(actions, list):
         raise IllegalEvent('actions must be a list')
     events: list[GameEvent] = []
     current = state
-    own_turn = state.current_player == fable.id and state.phase == 'post-move'
+    own_turn = state.current_player == agent.id and state.phase == 'post-move'
     for number, action in enumerate(actions, start=1):
-        payload = {**action, 'player': fable.id, 'source': 'fable'}
+        payload = {**action, 'player': agent.id, 'source': 'agent'}
         try:
             event = EVENT_ADAPTER.validate_python(payload)
             if type(event) not in ACTIONS:
@@ -283,16 +283,16 @@ def to_events(tool_input: Any, state: GameState) -> list[GameEvent]:
             ) from error
         events.append(event)
     # Own turn left open with nothing to wait for: the app ends it.
-    if own_turn and current.current_player == fable.id and current.phase == 'post-move':
+    if own_turn and current.current_player == agent.id and current.phase == 'post-move':
         end = TurnEnded(
-            source='app', player=fable.id, summary=f'Zug von {fable.name} endet.'
+            source='app', player=agent.id, summary=f'Zug von {agent.name} endet.'
         )
         try:
             current = apply(current, end)
             events.append(end)
         except (IllegalEvent, InvariantViolation):
             pass  # in debt or something pending: the turn stays open
-    reply = FableReplied(source='fable', summary=speech, notes=tool_input.get('notes'))
+    reply = AgentReplied(source='agent', summary=speech, notes=tool_input.get('notes'))
     apply(current, reply)
     return [*events, reply]
 
@@ -300,54 +300,39 @@ def to_events(tool_input: Any, state: GameState) -> list[GameEvent]:
 async def decide(
     ask: str, state: GameState, entries: list[LogEntry], banter: list[BanterLine]
 ) -> tuple[list[GameEvent], Usage]:
-    """Ask Fable to decide. Raises IllegalEvent; anthropic errors pass through."""
-    usage = Usage()
-    messages: list[MessageParam] = [
-        {'role': 'user', 'content': context(ask, state, entries, banter)}
-    ]
+    """Ask Agent to decide. Raises IllegalEvent; ModelError when the call fails."""
     problem = 'no answer'
-    for _ in range(MAX_ROUNDS):
-        response = await client().messages.create(
-            model=settings.fable_model,
-            max_tokens=16000,
-            output_config={'effort': cast(Effort, settings.fable_effort)},
-            system=[
-                {
-                    'type': 'text',
-                    'text': SYSTEM_PROMPT,
-                    'cache_control': {'type': 'ephemeral'},
-                }
-            ],
-            tools=TOOLS,
-            tool_choice={'type': 'auto', 'disable_parallel_tool_use': True},
-            messages=messages,
-        )
-        usage.add(response)
-        if response.stop_reason == 'refusal':
-            raise IllegalEvent('Fable declined to decide')
-        call = next((b for b in response.content if b.type == 'tool_use'), None)
-        if call is None:
+
+    def judge(
+        calls: list[Call], text: str
+    ) -> tuple[list[GameEvent] | None, Feedback | None]:
+        nonlocal problem
+        if not calls:
             # Words only: a pass, with the words as speech.
-            text = ' '.join(b.text for b in response.content if b.type == 'text')
-            return to_events({'speech': text.strip(), 'actions': []}, state), usage
+            return to_events({'speech': text, 'actions': []}, state), None
         try:
-            return to_events(call.input, state), usage
+            return to_events(calls[0].input, state), None
         except IllegalEvent as error:
             problem = str(error)
-            logger.info('Fable decision rejected: %s', problem)
-        messages += [
-            {'role': 'assistant', 'content': response.content},
-            {
-                'role': 'user',
-                'content': [
-                    {
-                        'type': 'tool_result',
-                        'tool_use_id': call.id,
-                        'content': f'Not applied: {problem} Call {TOOL} again with '
-                        'your complete corrected decision.',
-                        'is_error': True,
-                    }
-                ],
-            },
-        ]
-    raise IllegalEvent(f'Fable could not make a valid decision: {problem}')
+            logger.info('Agent decision rejected: %s', problem)
+        retry = (
+            f'Not applied: {problem} Call {TOOL} again with your complete corrected '
+            'decision.'
+        )
+        return None, [(retry, True)]
+
+    try:
+        events, usage = await run(
+            settings.agent_model,
+            system=SYSTEM_PROMPT,
+            user=context(ask, state, entries, banter),
+            tools=TOOLS,
+            judge=judge,
+            effort=settings.agent_effort,
+            rounds=MAX_ROUNDS,
+        )
+    except Refused as error:
+        raise IllegalEvent('Agent declined to decide') from error
+    if events is None:
+        raise IllegalEvent(f'Agent could not make a valid decision: {problem}')
+    return events, usage

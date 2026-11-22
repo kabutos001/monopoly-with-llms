@@ -1,9 +1,9 @@
 // Game types. Mirror backend/app/game/state.py, events.py and app/game_store.py (camelCase JSON).
 
 /** app: inferred by the app, e.g. a turn end implied by the next player's roll. */
-export type EventSource = 'human' | 'haiku' | 'fable' | 'app';
+export type EventSource = 'human' | 'parser' | 'agent' | 'app';
 
-/** static: the app computes and enforces the rules. dynamic: Fable keeps the books. */
+/** static: the app computes and enforces the rules. dynamic: Agent keeps the books. */
 export type GameMode = 'static' | 'dynamic';
 
 export type TurnPhase = 'pre-roll' | 'post-move';
@@ -37,17 +37,17 @@ export interface HouseRules {
   bankHotels: number;
 }
 
-/** Options for a new game: names in turn order, which one is Fable, and the house rules. */
+/** Options for a new game: names in turn order, which one is Agent, and the house rules. */
 export interface NewGameSetup {
   players: string[];
-  fable: string;
+  agent: string;
   rules: HouseRules;
 }
 
 export interface Player {
   id: string;
   name: string;
-  isFable: boolean;
+  isAgent: boolean;
   cash: number;
   position: number;
   inJail: boolean;
@@ -106,7 +106,7 @@ export interface GameState {
   lastRoll: [number, number] | null;
   pending: Pending | null;
   offer: TradeOffer | null;
-  fableNotes: string;
+  agentNotes: string;
   mode: GameMode;
 }
 
@@ -145,8 +145,8 @@ export interface GameSnapshot {
   state: GameState;
   log: LogEntry[];
   banter: BanterLine[];
-  /** Static mode: the decision waiting for Fable, or null. */
-  fableDecision: string | null;
+  /** Static mode: the decision waiting for Agent, or null. */
+  agentDecision: string | null;
 }
 
 export interface Step {
@@ -160,7 +160,7 @@ export interface StateChange {
   value: unknown;
 }
 
-/** Dynamic mode: Fable's reading of one phrase, applied as given. Summary is its speech. */
+/** Dynamic mode: Agent's reading of one phrase, applied as given. Summary is its speech. */
 export interface StateUpdatedEvent extends GameEvent {
   type: 'state_updated';
   transcript: string;
@@ -170,7 +170,7 @@ export interface StateUpdatedEvent extends GameEvent {
   notes: string | null;
 }
 
-/** One line of the metrics log: a phrase (either mode), a Fable decision or an undo. */
+/** One line of the metrics log: a phrase (either mode), a Agent decision or an undo. */
 export interface MetricRecord {
   at: string;
   kind: 'phrase' | 'decision' | 'undo';
@@ -194,7 +194,7 @@ export interface MetricRecord {
   secondsAfter?: number;
 }
 
-/** Haiku's reading of a phrase, checked against the state but not applied. */
+/** The parser's reading of a phrase, checked against the state but not applied. */
 export interface Proposal {
   /** In order; may include app-inferred events (source 'app'). */
   events: GameEvent[];

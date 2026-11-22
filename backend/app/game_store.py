@@ -43,7 +43,7 @@ class BanterLine(CamelModel):
     text: str
 
 
-DEFAULT_PLAYERS = ['Alice', 'Bob', 'Fable']
+DEFAULT_PLAYERS = ['Alice', 'Bob', 'Agent']
 
 
 def player_id(name: str, index: int) -> str:
@@ -52,12 +52,12 @@ def player_id(name: str, index: int) -> str:
 
 
 def new_game_events(
-    names: list[str], fable: str | None = None, rules: HouseRules | None = None
+    names: list[str], agent: str | None = None, rules: HouseRules | None = None
 ) -> list[GameEvent]:
-    """A fresh game. Names in turn order; `fable` names the AI (default: "Fable")."""
-    fable = (fable or 'Fable').lower()
+    """A fresh game. Names in turn order; `agent` names the AI (default: "Agent")."""
+    agent = (agent or 'Agent').lower()
     players = [
-        NewPlayer(id=player_id(name, index), name=name, is_fable=name.lower() == fable)
+        NewPlayer(id=player_id(name, index), name=name, is_agent=name.lower() == agent)
         for index, name in enumerate(names, start=1)
     ]
     return [
@@ -90,9 +90,9 @@ def debug_events() -> list[GameEvent]:
         roll('bob', 3, 5),  # Elisenstraße
         buy('bob', 8),
         end('bob'),
-        roll('fable', 2, 3),  # Südbahnhof
-        buy('fable', 5),
-        end('fable'),
+        roll('agent', 2, 3),  # Südbahnhof
+        buy('agent', 5),
+        end('agent'),
         roll('alice', 4, 5),  # Elektrizitätswerk
         buy('alice', 12),
         end('alice'),

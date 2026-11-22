@@ -11,7 +11,7 @@ interface ModeToggleProperties {
 
 const MODES: GameMode[] = ['static', 'dynamic'];
 
-/** Who keeps the books: the app's rules engine or Fable. */
+/** Who keeps the books: the app's rules engine or Agent. */
 const ModeToggle: FC<ModeToggleProperties> = ({ mode, disabled, onSwitch }) => (
   <div className="flex overflow-hidden rounded-md border border-stone-300 text-sm" role="group">
     {MODES.map((option) => (

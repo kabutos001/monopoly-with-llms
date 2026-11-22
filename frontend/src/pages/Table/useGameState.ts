@@ -3,7 +3,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import {
   addBanter,
   applyEvents,
-  askFable,
+  askAgent,
   getGame,
   proposeEvents,
   resetGame,
@@ -19,9 +19,9 @@ import { INITIAL_TABLE_STATE, tableReducer } from './tableReducer';
 import type { GameActions, Status, TableState } from './types';
 import { useBanterMic } from './useBanterMic';
 import {
+  agentSpeech,
   describeEntry,
-  fableSpeech,
-  isFableReply,
+  isAgentReply,
   isStateUpdate,
   proposalSpeech,
   voiceCommand,
@@ -82,18 +82,18 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     });
   }
 
-  /** Show a new game state; if a decision now waits for Fable, ask Fable next. */
+  /** Show a new game state; if a decision now waits for Agent, ask Agent next. */
   function loaded(game: GameSnapshot) {
     dispatch({ type: 'GAME_LOADED', game });
-    if (game.fableDecision) run(letFableDecide);
+    if (game.agentDecision) run(letAgentDecide);
   }
 
-  /** Static mode: Fable decides; its actions are applied and its speech is read aloud. */
-  async function letFableDecide() {
+  /** Static mode: Agent decides; its actions are applied and its speech is read aloud. */
+  async function letAgentDecide() {
     setStatus('thinking');
-    const game = await askFable();
+    const game = await askAgent();
     loaded(game);
-    const reply = game.entries.find((entry) => isFableReply(entry.event));
+    const reply = game.entries.find((entry) => isAgentReply(entry.event));
     if (reply) await say(reply.event.summary);
   }
 
@@ -112,7 +112,7 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     await say(SPOKEN.rejected);
   }
 
-  /** Undo rule: rewind to before an event. If Fable acted after it, Fable is asked again. */
+  /** Undo rule: rewind to before an event. If Agent acted after it, Agent is asked again. */
   async function undo(eventId?: number) {
     setStatus('applying');
     const result = await undoEvents(eventId);
@@ -138,7 +138,7 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     dispatch({ type: 'PROPOSAL_SET', proposal: null });
   }
 
-  /** Static mode: Haiku proposes, the table confirms. */
+  /** Static mode: the parser proposes, the table confirms. */
   async function propose(text: string) {
     const command = voiceCommand(text);
     if (command && command !== 'undo' && latest.current.proposal) {
@@ -150,18 +150,18 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     await say(proposalSpeech(proposal, latest.current.game?.state.players ?? []));
   }
 
-  /** Dynamic mode: Fable's update is applied straight away; undo is the safety net. */
-  async function tellFable(text: string) {
+  /** Dynamic mode: Agent's update is applied straight away; undo is the safety net. */
+  async function tellAgent(text: string) {
     setStatus('thinking');
     const game = await updateGame(text);
     dispatch({ type: 'GAME_LOADED', game });
-    if (isStateUpdate(game.entry.event)) await say(fableSpeech(game.entry.event));
+    if (isStateUpdate(game.entry.event)) await say(agentSpeech(game.entry.event));
   }
 
   async function handlePhrase(text: string) {
     dispatch({ type: 'TRANSCRIPT_SET', transcript: text });
     if (voiceCommand(text) === 'undo') return undoLast();
-    return latest.current.game?.state.mode === 'dynamic' ? tellFable(text) : propose(text);
+    return latest.current.game?.state.mode === 'dynamic' ? tellAgent(text) : propose(text);
   }
 
   function handleRecording(audio: Blob) {
@@ -207,7 +207,7 @@ export function useGameState(): { table: TableState; actions: GameActions } {
       reject: () => run(reject),
       undoLast: () => run(undoLast),
       undoTo: (eventId) => run(() => undo(eventId)),
-      askFable: () => run(letFableDecide),
+      askAgent: () => run(letAgentDecide),
       reset: (setup) => run(() => reset(setup)),
       submitPhrase: (text) => run(() => handlePhrase(text)),
       startTalking: () => void startTalking(),

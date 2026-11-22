@@ -1,9 +1,9 @@
 import { MAX_PLAYERS, MIN_PLAYERS } from './constants';
 import type { NewGameAction, NewGameForm } from './types';
 
-/** Moves Fable's index along when players are removed or reordered. */
+/** Moves Agent's index along when players are removed or reordered. */
 export function newGameReducer(form: NewGameForm, action: NewGameAction): NewGameForm {
-  const { players, fable } = form;
+  const { players, agent } = form;
   switch (action.type) {
     case 'FORM_LOADED':
       return action.form;
@@ -15,8 +15,8 @@ export function newGameReducer(form: NewGameForm, action: NewGameAction): NewGam
     case 'PLAYER_REMOVED': {
       if (players.length <= MIN_PLAYERS) return form;
       const { index } = action;
-      const next = index < fable ? fable - 1 : index === fable ? 0 : fable;
-      return { ...form, players: players.filter((_, i) => i !== index), fable: next };
+      const next = index < agent ? agent - 1 : index === agent ? 0 : agent;
+      return { ...form, players: players.filter((_, i) => i !== index), agent: next };
     }
     case 'PLAYER_MOVED': {
       const from = action.index;
@@ -24,11 +24,11 @@ export function newGameReducer(form: NewGameForm, action: NewGameAction): NewGam
       if (to < 0 || to >= players.length) return form;
       const moved = [...players];
       [moved[from], moved[to]] = [moved[to], moved[from]];
-      const next = fable === from ? to : fable === to ? from : fable;
-      return { ...form, players: moved, fable: next };
+      const next = agent === from ? to : agent === to ? from : agent;
+      return { ...form, players: moved, agent: next };
     }
-    case 'FABLE_SET':
-      return { ...form, fable: action.index };
+    case 'AGENT_SET':
+      return { ...form, agent: action.index };
     case 'RULE_SET':
       return { ...form, rules: { ...form.rules, [action.key]: action.value } };
   }

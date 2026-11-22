@@ -1,19 +1,18 @@
-"""Static mode: Haiku turns a spoken game input into proposed events, applying none.
+"""Static mode: the parser turns a spoken game input into proposed events.
 
-Each event type is offered as a tool whose schema comes from the event's Pydantic model,
-so the reducer and the model share one definition. The app, not Haiku, then checks the
-proposal by applying it to a copy of the state, fills in a turn end a roll implies, and
-gives Haiku one retry with the reasons when the reducer rejects a call.
+It applies none. Each event type is offered as a tool whose schema comes from the
+event's Pydantic model, so the reducer and the model share one definition. The app,
+not the parser, then checks the proposal by applying it to a copy of the state, fills in
+a turn end a roll implies, and gives the parser one retry with the reasons when the
+reducer rejects a call.
 """
 
 import logging
-from functools import cache
 from typing import Any
 
-from anthropic import AsyncAnthropic
-from anthropic.types import Message, MessageParam, ToolParam, ToolResultBlockParam
 from pydantic import ValidationError
 
+from .config import settings
 from .game.base import CamelModel
 from .game.checker import InvariantViolation
 from .game.content import CARD_DECK, CARDS, SQUARES
@@ -42,10 +41,10 @@ from .game.events import (
 )
 from .game.reducer import IllegalEvent, apply_with_changes, next_turn
 from .game.state import EventChange, GameState
+from .llm import Call, Feedback, Refused, Tool, Usage, run
 
 logger = logging.getLogger(__name__)
 
-MODEL = 'claude-haiku-5-5'
 REJECT_TOOL = 'reject_input'
 MAX_ROUNDS = 2  # first try plus one retry with the reducer's reasons
 OK = 'ok'
@@ -87,7 +86,7 @@ READBACK = {
 
 
 class Proposal(CamelModel):
-    """Haiku's reading of a phrase, checked against the state. Not applied yet."""
+    """The parser's reading of a phrase, checked against the state. Not applied yet."""
 
     events: list[GameEvent] = []
     readback: str = ''
@@ -95,35 +94,7 @@ class Proposal(CamelModel):
     problem: str | None = None  # set when the phrase can't become valid events
 
 
-class Usage(CamelModel):
-    """Calls and tokens spent on one phrase, for the metrics log."""
-
-    attempts: int = 0
-    input_tokens: int = 0
-    cache_read_tokens: int = 0
-    output_tokens: int = 0
-
-    def add(self, response: Message) -> None:
-        """Count one API response."""
-        usage = response.usage
-        self.attempts += 1
-        self.input_tokens += usage.input_tokens + (
-            usage.cache_creation_input_tokens or 0
-        )
-        self.cache_read_tokens += usage.cache_read_input_tokens or 0
-        self.output_tokens += usage.output_tokens
-        logger.info(
-            'Claude %s %s: in=%s cache_read=%s cache_write=%s out=%s',
-            response.model,
-            response.stop_reason,
-            usage.input_tokens,
-            usage.cache_read_input_tokens,
-            usage.cache_creation_input_tokens,
-            usage.output_tokens,
-        )
-
-
-def event_tool(model: type[EventBase]) -> ToolParam:
+def event_tool(model: type[EventBase]) -> Tool:
     """A tool whose input is the event's own fields plus a readback sentence."""
     schema = model.model_json_schema()
     properties = {k: v for k, v in schema['properties'].items() if k not in APP_FIELDS}
@@ -135,21 +106,19 @@ def event_tool(model: type[EventBase]) -> ToolParam:
     }
     if '$defs' in schema:
         input_schema['$defs'] = schema['$defs']
-    return {
-        'name': model.model_fields['type'].default,
-        'description': (model.__doc__ or '').strip(),
-        'input_schema': input_schema,
-    }
+    return Tool(
+        model.model_fields['type'].default,
+        (model.__doc__ or '').strip(),
+        input_schema,
+    )
 
 
-TOOLS: list[ToolParam] = [event_tool(model) for model in PROPOSABLE] + [
-    {
-        'name': REJECT_TOOL,
-        'description': (
-            "Use when the phrase isn't a game input, is ambiguous, or names a player, "
-            "square or card you can't identify."
-        ),
-        'input_schema': {
+TOOLS = [event_tool(model) for model in PROPOSABLE] + [
+    Tool(
+        REJECT_TOOL,
+        "Use when the phrase isn't a game input, is ambiguous, or names a player, "
+        "square or card you can't identify.",
+        {
             'type': 'object',
             'properties': {
                 'reason': {
@@ -159,7 +128,7 @@ TOOLS: list[ToolParam] = [event_tool(model) for model in PROPOSABLE] + [
             },
             'required': ['reason'],
         },
-    }
+    )
 ]
 
 
@@ -204,9 +173,10 @@ speaker said so, a non-double split if they said it wasn't one, otherwise call \
 - "it" or "the street" when buying means the square in state.pending.
 - Auctions: each spoken bid is a bid_placed. When the auction is closed, the highest \
 bidder buys with property_bought at their bid; buy_declined only if nobody bid.
-- Trades between two humans are one trade_completed. A trade with Fable is an offer: \
-a human's offer to Fable is trade_proposed, and a human answering Fable's open offer \
-(state.offer) is trade_accepted or trade_declined. Never record Fable's own answer.
+- Trades between two humans are one trade_completed. A trade with the AI player \
+(isAgent in the state) is an offer: a human's offer to it is trade_proposed, and a \
+human answering its open offer (state.offer) is trade_accepted or trade_declined. \
+Never record the AI player's own answer.
 - Cards: pick the card id below whose text matches what was described.
 - Buildings: one list entry per building step on a square. The 5th step is the hotel.
 - Square numbers are board indices from the table below.
@@ -219,14 +189,8 @@ Cards:
 """
 
 
-@cache
-def client() -> AsyncAnthropic:
-    """Shared API client (Haiku here, Fable in dynamic mode)."""
-    return AsyncAnthropic()
-
-
 def next_expected(state: GameState) -> str:
-    """What the rules expect next, so Haiku can place a phrase in the turn."""
+    """What the rules expect next, so the parser can place a phrase in the turn."""
     names = {p.id: p.name for p in state.players}
     player = next(p for p in state.players if p.id == state.current_player)
     pending = state.pending
@@ -298,8 +262,9 @@ def to_proposal(
 ) -> tuple[Proposal, list[str], bool]:
     """Turn tool calls into one proposal by dry-running them in order.
 
-    Returns the proposal, one result text per call (sent back to Haiku on a retry), and
-    whether a retry could help: not when Haiku itself rejected the phrase.
+    Returns the proposal, one result text per call (sent back to the parser on a
+    retry), and whether a retry could help: not when the parser itself rejected the
+    phrase.
     """
     events: list[GameEvent] = []
     readbacks: list[str] = []
@@ -324,7 +289,7 @@ def to_proposal(
             )
         data = dict(tool_input)
         readback = str(data.pop('readback', ''))
-        payload = {**data, 'type': name, 'source': 'haiku', 'summary': readback}
+        payload = {**data, 'type': name, 'source': 'parser', 'summary': readback}
         try:
             event = EVENT_ADAPTER.validate_python(payload)
             current, applied, applied_changes = dry_run(current, event)
@@ -350,58 +315,32 @@ def to_proposal(
 
 
 async def propose(transcript: str, state: GameState) -> tuple[Proposal, Usage]:
-    """Ask Haiku for the events behind `transcript`. Raises anthropic errors."""
-    usage = Usage()
-    messages: list[MessageParam] = [
-        {
-            'role': 'user',
-            'content': (
-                f'Game state:\n{state.model_dump_json()}\n\n'
-                f'Next expected by the rules: {next_expected(state)}\n\n'
-                f'Transcript: «{transcript}»'
-            ),
-        }
-    ]
-    proposal = Proposal(problem='No answer')
-    for _ in range(MAX_ROUNDS):
-        response = await client().messages.create(
-            model=MODEL,
-            max_tokens=8000,
-            output_config={'effort': 'low'},
-            system=[
-                {
-                    'type': 'text',
-                    'text': SYSTEM_PROMPT,
-                    'cache_control': {'type': 'ephemeral'},
-                }
-            ],
-            tools=TOOLS,
-            tool_choice={'type': 'auto'},
-            messages=messages,
+    """Ask the parser for the events behind `transcript`. Raises ModelError."""
+
+    def judge(calls: list[Call], text: str) -> tuple[Proposal, Feedback | None]:
+        if not calls:
+            return Proposal(problem=text or 'No event returned'), None
+        proposal, results, retry = to_proposal(
+            [(call.name, call.input) for call in calls], state
         )
-        usage.add(response)
-        if response.stop_reason == 'refusal':
-            return Proposal(problem='Haiku declined to parse this input'), usage
-        blocks = [b for b in response.content if b.type == 'tool_use']
-        if not blocks:
-            text = ' '.join(b.text for b in response.content if b.type == 'text')
-            problem = text.strip() or f'No event returned ({response.stop_reason})'
-            return Proposal(problem=problem), usage
-        calls = [(b.name, dict(b.input)) for b in blocks]
-        proposal, results, retry = to_proposal(calls, state)
-        if not retry:
-            break
-        feedback: list[ToolResultBlockParam] = [
-            {
-                'type': 'tool_result',
-                'tool_use_id': block.id,
-                'content': result,
-                'is_error': result != OK,
-            }
-            for block, result in zip(blocks, results, strict=True)
-        ]
-        messages += [
-            {'role': 'assistant', 'content': response.content},
-            {'role': 'user', 'content': feedback},
-        ]
-    return proposal, usage
+        return proposal, [(r, r != OK) for r in results] if retry else None
+
+    user = (
+        f'Game state:\n{state.model_dump_json()}\n\n'
+        f'Next expected by the rules: {next_expected(state)}\n\n'
+        f'Transcript: «{transcript}»'
+    )
+    try:
+        return await run(
+            settings.parser_model,
+            system=SYSTEM_PROMPT,
+            user=user,
+            tools=TOOLS,
+            judge=judge,
+            effort='low',
+            max_tokens=8000,
+            parallel=True,
+            rounds=MAX_ROUNDS,
+        )
+    except Refused as refused:
+        return Proposal(problem='The parser declined this input'), refused.usage

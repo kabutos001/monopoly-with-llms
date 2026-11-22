@@ -14,7 +14,7 @@ export interface GameActions {
   reject: () => void;
   undoLast: () => void;
   undoTo: (eventId: number) => void;
-  askFable: () => void;
+  askAgent: () => void;
   reset: (setup: NewGameSetup) => void;
   startTalking: () => void;
   stopTalking: () => void;
@@ -75,10 +75,10 @@ export type LogTab = 'events' | 'metrics';
 
 export type Axis = 'x' | 'y';
 
-/** The new-game dialog's form. `fable` is the index of the AI player. */
+/** The new-game dialog's form. `agent` is the index of the AI player. */
 export interface NewGameForm {
   players: string[];
-  fable: number;
+  agent: number;
   rules: HouseRules;
 }
 
@@ -90,7 +90,7 @@ export type NewGameAction =
   | { type: 'PLAYER_ADDED' }
   | { type: 'PLAYER_REMOVED'; index: number }
   | { type: 'PLAYER_MOVED'; index: number; by: -1 | 1 }
-  | { type: 'FABLE_SET'; index: number }
+  | { type: 'AGENT_SET'; index: number }
   | { type: 'RULE_SET'; key: RuleKey; value: number | boolean };
 
 /** Pane sizes in percent: left and right column widths, event log height in the right column. */

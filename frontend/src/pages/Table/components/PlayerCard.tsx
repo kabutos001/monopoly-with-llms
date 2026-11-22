@@ -24,7 +24,7 @@ const PlayerCard: FC<PlayerCardProperties> = ({ player, colorIndex, properties, 
         <span className={color}>
           {isCurrent && '▶ '}
           {player.name}
-          {player.isFable && <span className="ml-1 text-xs text-stone-400">AI</span>}
+          {player.isAgent && <span className="ml-1 text-xs text-stone-400">AI</span>}
         </span>
         <span className={`tabular-nums ${player.cash < 0 ? 'text-red-700' : ''}`}>
           {formatEuro(player.cash)}

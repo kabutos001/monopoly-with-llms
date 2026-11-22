@@ -13,11 +13,11 @@ from pydantic.alias_generators import to_camel, to_snake
 from .checker import check_invariants
 from .content import CARD_DECK, CARDS, GROUPS, JAIL, SQUARES, Card, Square
 from .events import (
+    AgentReplied,
     BidPlaced,
     BuyDeclined,
     CardDrawn,
     DiceRolled,
-    FableReplied,
     GameEvent,
     GameStarted,
     HousesBuilt,
@@ -52,7 +52,7 @@ BANK = 'bank'
 POT = 'pot'
 GAME = 'game'
 BUYABLE = ('street', 'station', 'utility')
-# What Fable may set in dynamic mode, per target. bank.balance stays app-computed.
+# What Agent may set in dynamic mode, per target. bank.balance stays app-computed.
 SETTABLE = {
     'player': ('cash', 'position', 'in_jail', 'jail_turns', 'jail_cards', 'bankrupt'),
     'square': ('owner', 'houses', 'mortgaged'),
@@ -460,10 +460,10 @@ def swap(
             state.properties[index].owner = taker.id
 
 
-def fable_decides(player: PlayerState, event: TradeProposed | TradeAccepted) -> None:
-    """Fable never trades without saying so itself (design decision 10)."""
+def agent_decides(player: PlayerState, event: TradeProposed | TradeAccepted) -> None:
+    """Agent never trades without saying so itself (design decision 10)."""
     require(
-        not player.is_fable or event.source == 'fable',
+        not player.is_agent or event.source == 'agent',
         f'Only {player.name} can make or accept its trade offers',
     )
 
@@ -473,8 +473,8 @@ def trade(state: GameState, event: TradeCompleted) -> None:
     a = get_player(state, event.player_a)
     b = get_player(state, event.player_b)
     require(
-        not (a.is_fable or b.is_fable),
-        'Trades with Fable go through an offer and its answer',
+        not (a.is_agent or b.is_agent),
+        'Trades with Agent go through an offer and its answer',
     )
     swap(state, a, b, event.a_gives, event.b_gives)
 
@@ -483,7 +483,7 @@ def propose_trade(state: GameState, event: TradeProposed) -> None:
     """Open an offer, replacing any open one (a counteroffer)."""
     player = get_player(state, event.player)
     partner = get_player(state, event.partner)
-    fable_decides(player, event)
+    agent_decides(player, event)
     check_trade(state, player, partner, event.gives, event.gets)
     state.offer = TradeOffer(
         player=player.id, partner=partner.id, gives=event.gives, gets=event.gets
@@ -497,7 +497,7 @@ def accept_trade(state: GameState, event: TradeAccepted) -> None:
     assert offer is not None
     player = get_player(state, event.player)
     require(player.id == offer.partner, f'The offer is not addressed to {player.name}')
-    fable_decides(player, event)
+    agent_decides(player, event)
     swap(state, get_player(state, offer.player), player, offer.gives, offer.gets)
     state.offer = None
 
@@ -590,7 +590,7 @@ def end_turn(state: GameState, event: TurnEnded) -> None:
 
 
 def update_state(state: GameState, event: StateUpdated) -> GameState:
-    """Dynamic mode: set what Fable says. Only the shape of the state is checked."""
+    """Dynamic mode: set what Agent says. Only the shape of the state is checked."""
     data = state.model_dump(by_alias=False)
     players = {p['id']: p for p in data['players']}
     for change in event.changes:
@@ -618,7 +618,7 @@ def update_state(state: GameState, event: StateUpdated) -> GameState:
         require(field in SETTABLE[kind], f'{target} has no field {change.field!r}')
         obj[field] = change.value
     if event.notes is not None:
-        data['fable_notes'] = event.notes
+        data['agent_notes'] = event.notes
     try:
         new = GameState.model_validate(data)
     except ValidationError as error:
@@ -649,11 +649,11 @@ def apply(state: GameState | None, event: GameEvent) -> GameState:
         assert state is not None
         require(
             isinstance(event, DYNAMIC_EVENTS) or state.mode == 'static',
-            'Dynamic mode: game inputs go through Fable',
+            'Dynamic mode: game inputs go through Agent',
         )
         require(
             not isinstance(event, StateUpdated) or state.mode == 'dynamic',
-            'Fable updates need dynamic mode',
+            'Agent updates need dynamic mode',
         )
         new = state.model_copy(deep=True)
         match event:
@@ -693,9 +693,9 @@ def apply(state: GameState | None, event: GameEvent) -> GameState:
                 bankrupt(new, event)
             case TurnEnded():
                 end_turn(new, event)
-            case FableReplied():
+            case AgentReplied():
                 if event.notes is not None:
-                    new.fable_notes = event.notes
+                    new.agent_notes = event.notes
             case ModeSwitched():
                 switch_mode(new, event)
             case StateUpdated():

@@ -12,7 +12,7 @@ import { postAudio, postJson, request } from './client';
 
 export const getGame = () => request<GameSnapshot>('/api/game');
 
-/** Static mode: Haiku proposes events for a phrase; nothing is applied. */
+/** Static mode: the parser proposes events for a phrase; nothing is applied. */
 export const proposeEvents = (text: string) =>
   request<Proposal>('/api/game/proposals', postJson({ text }));
 
@@ -20,7 +20,7 @@ export const proposeEvents = (text: string) =>
 export const applyEvents = (events: GameEvent[]) =>
   request<GameSnapshot & { entries: LogEntry[] }>('/api/game/events', postJson(events));
 
-/** Dynamic mode: Fable reads the phrase and its update is applied straight away. */
+/** Dynamic mode: Agent reads the phrase and its update is applied straight away. */
 export const updateGame = (text: string) =>
   request<GameSnapshot & { entry: LogEntry }>('/api/game/updates', postJson({ text }));
 
@@ -31,9 +31,9 @@ export const switchMode = (mode: GameMode) =>
 export const undoEvents = (eventId?: number) =>
   request<GameSnapshot & { removed: LogEntry[] }>('/api/game/undo', postJson({ eventId }));
 
-/** Static mode: Fable makes the decision waiting for it; its actions are applied. */
-export const askFable = () =>
-  request<GameSnapshot & { entries: LogEntry[] }>('/api/game/fable', { method: 'POST' });
+/** Static mode: Agent makes the decision waiting for it; its actions are applied. */
+export const askAgent = () =>
+  request<GameSnapshot & { entries: LogEntry[] }>('/api/game/agent', { method: 'POST' });
 
 export const addBanter = (audio: Blob) =>
   request<{ lines: BanterLine[] }>('/api/game/banter', postAudio(audio));

@@ -2,11 +2,11 @@
 
 ## System Overview
 
-A local web app that lets an AI player (Fable) play Monopoly at a physical table. A React SPA next to the board talks to a FastAPI backend, which keeps the game as an append-only event log on disk and calls Anthropic and ElevenLabs.
+A local web app that lets an AI player (the agent) play Monopoly at a physical table. A React SPA next to the board talks to a FastAPI backend, which keeps the game as an append-only event log on disk and calls Anthropic or OpenAI and ElevenLabs.
 
 ```
 ┌──────────────┐     ┌──────────────┐     ┌──────────────────────────┐
-│   Frontend   │────▶│   Backend    │────▶│ Anthropic: Haiku, Fable  │
+│   Frontend   │────▶│   Backend    │────▶│ LLMs: parser, agent      │
 │ React/Vite   │     │   FastAPI    │     ├──────────────────────────┤
 │ Port 5173    │     │  Port 3000   │────▶│ ElevenLabs: Scribe, TTS  │
 └──────────────┘     └──────┬───────┘     └──────────────────────────┘
@@ -23,7 +23,7 @@ PostgreSQL (host port 5435, 5432 inside Docker) stays in the stack for the templ
 ### Data Flow
 
 1. A player holds push-to-talk; the frontend sends the audio to `/api/voice/stt`
-2. The transcript goes to the game API: Haiku proposes events (static mode) or Fable updates the books (dynamic mode)
+2. The transcript goes to the game API: the parser proposes events (static mode) or the agent updates the books (dynamic mode)
 3. The reducer applies the events, the checker guards invariants, and the events are appended to the log
 4. The frontend shows the new state and speaks the readback through `/api/voice/tts`
 
@@ -42,8 +42,10 @@ monopoly-with-llms/
 │   │   ├── game/          # Game core: board data, state, events, reducer, checker
 │   │   ├── routers/       # API route handlers (game, voice, team_members)
 │   │   ├── game_store.py  # JSONL persistence
-│   │   ├── haiku.py       # Static-mode phrase parser
-│   │   ├── fable.py       # Dynamic-mode bookkeeper
+│   │   ├── llm.py         # Provider-neutral tool loop (Anthropic, OpenAI)
+│   │   ├── llm_parser.py  # Static-mode phrase parser
+│   │   ├── agent.py       # Dynamic-mode bookkeeper
+│   │   ├── decide.py      # Static-mode agent decisions
 │   │   ├── config.py      # Settings from environment
 │   │   ├── db.py          # Engine, session, declarative Base
 │   │   ├── models.py      # SQLAlchemy models
@@ -120,21 +122,23 @@ Database columns are `snake_case`; JSON fields are `camelCase` (`git_handle` -> 
 
 **Modes**, switched by a `mode_switched` event so undo can switch back:
 
-- **Static:** the rules engine is the authority. Haiku (`app/haiku.py`) turns a phrase into event tool calls, the app dry-runs them on a copy of the state, and nothing is saved until the table confirms the readback.
-- **Dynamic:** Fable (`app/fable.py`) keeps the books. Its `state_updated` events apply straight away, and undo is the only safety net. The checker runs silently; switching back to static runs it for real and blocks the switch (409) if the books are broken.
+- **Static:** the rules engine is the authority. The parser (`app/llm_parser.py`) turns a phrase into event tool calls, the app dry-runs them on a copy of the state, and nothing is saved until the table confirms the readback. The agent plays as a player: `decide.decision()` says when a decision waits for it (its buy, an auction it isn't leading, a trade offer to it, jail before its roll, the end of its move, a debt), and `decide.decide()` gets one `decide` tool call back with `speech`, `actions` and `notes`. Actions are events for the agent's player, dry-run through the reducer with up to two retries, then saved with a closing `agent_replied` event. The agent answers each situation once: it's asked again only after a new event or an undo that removes its reply. Trades with the agent go through `trade_proposed` → `trade_accepted`/`trade_declined`, and the reducer only lets the agent's own events make or accept its offers.
+- **Model calls:** all three callers (`llm_parser.propose`, `decide.decide`, `agent.update`) go through `llm.run()`: system prompt, one user message, provider-neutral `Tool`s and a `judge` that checks each round's tool calls and returns the result or per-call feedback for a retry. The model name's prefix (`anthropic:` or `openai:`) picks the provider loop; provider errors become `ModelError` (502).
+- **Dynamic:** the agent (`app/agent.py`) keeps the books. Its `state_updated` events apply straight away, and undo is the only safety net. The checker runs silently; switching back to static runs it for real and blocks the switch (409) if the books are broken.
 
 **Persistence** (`app/game_store.py`): one game per process, saved as a JSON-lines event log in `SAVES_DIR` (gitignored `saves/` by default), with banter and per-phrase metrics in their own files.
 
 **Game API** (`/api/game`):
 
-- `GET /api/game`: state plus log, each entry with its changes
-- `POST /api/game/proposals`: static mode, Haiku's proposal, applies nothing
+- `GET /api/game`: state plus log, each entry with its changes, plus `agentDecision` (every snapshot carries it)
+- `POST /api/game/proposals`: static mode, the parser's proposal, applies nothing
 - `POST /api/game/events`: static mode, apply confirmed events, all or none
-- `POST /api/game/updates`: dynamic mode, Fable's update, applied right away
+- `POST /api/game/updates`: dynamic mode, the agent's update, applied right away
+- `POST /api/game/agent`: static mode, the agent makes the waiting decision; its actions apply
 - `POST /api/game/mode`: switch between `static` and `dynamic`
-- `POST /api/game/undo`
+- `POST /api/game/undo`: drop the last event, or `{eventId}` and everything after it
 - `GET /api/game/metrics`
-- `POST /api/game/reset`: archive the game and start a new one
+- `POST /api/game/reset`: archive the game and start a new one (`players` in turn order, `agent`: the AI's name, `rules`: house rules, or `debug`)
 - `POST /api/game/banter`: transcribe a banter chunk and log it under the current turn
 
 **Voice** (`app/routers/voice.py`): `POST /api/voice/stt` (Scribe) and `POST /api/voice/tts` (streamed MP3). Claude has no audio input or output, so all speech goes through ElevenLabs.
@@ -172,9 +176,11 @@ Database columns are `snake_case`; JSON fields are `camelCase` (`git_handle` -> 
 | `DATABASE_URL`                                  | PostgreSQL connection string (`postgresql+psycopg://...`) | Required                          |
 | `PORT`                                          | Server port                                               | `3000`                            |
 | `CORS_ORIGIN`                                   | Allowed frontend origin                                   | `http://localhost:5173`           |
-| `ANTHROPIC_API_KEY`                             | Claude API key for Haiku parsing and dynamic mode         | Required for proposals            |
-| `FABLE_MODEL`                                   | Dynamic-mode bookkeeper model                             | `claude-haiku-5-5`                |
-| `FABLE_EFFORT`                                  | Its effort (`low` … `max`)                                | `high`                            |
+| `ANTHROPIC_API_KEY`                             | Claude API key, for `anthropic:` models                   | Required for the defaults         |
+| `OPENAI_API_KEY`                                | OpenAI API key, for `openai:` models                      | Required for `openai:` models     |
+| `PARSER_MODEL`                                  | Static-mode phrase parser, `<provider>:<model>`           | `anthropic:claude-haiku-5-5`      |
+| `AGENT_MODEL`                                   | The AI player in both modes, `<provider>:<model>`         | `anthropic:claude-haiku-5-5`      |
+| `AGENT_EFFORT`                                  | Its effort (`low` … `max`)                                | `high`                            |
 | `SAVES_DIR`                                     | Folder for game logs                                      | `<project root>/saves`            |
 | `ELEVENLABS_API_KEY`                            | ElevenLabs key for speech-to-text and text-to-speech      | Required for voice                |
 | `ELEVENLABS_VOICE_ID`                           | Readback voice                                            | Required for text-to-speech       |

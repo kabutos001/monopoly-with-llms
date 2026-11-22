@@ -114,7 +114,7 @@ function spokenChange(change: EventChange, players: Player[]): string | null {
   return null;
 }
 
-/** What the app says after Haiku answers: readback, computed effects, question or problem. */
+/** What the app says after the parser answers: readback, computed effects, question or problem. */
 export function proposalSpeech(proposal: Proposal, players: Player[]): string {
   if (proposal.problem) {
     return proposal.readback
@@ -138,11 +138,11 @@ export function groupBanterByTurn(lines: BanterLine[]): BanterChapter[] {
 export const isStateUpdate = (event: GameEvent): event is StateUpdatedEvent =>
   event.type === 'state_updated';
 
-export const isFableReply = (event: GameEvent): boolean => event.type === 'fable_replied';
+export const isAgentReply = (event: GameEvent): boolean => event.type === 'agent_replied';
 
-/** What Fable said last in static mode, or null. */
-export const latestFableSpeech = (log: LogEntry[]): string | null =>
-  [...log].reverse().find((entry) => isFableReply(entry.event))?.event.summary || null;
+/** What Agent said last in static mode, or null. */
+export const latestAgentSpeech = (log: LogEntry[]): string | null =>
+  [...log].reverse().find((entry) => isAgentReply(entry.event))?.event.summary || null;
 
 /** "200 €, Badstraße, 1 jail card" or "nothing". */
 export function describeTradeSide(side: TradeSide): string {
@@ -177,13 +177,13 @@ export function describeWaiting(state: GameState): string[] {
   return waiting;
 }
 
-/** Fable's newest update still in the log, for the dynamic-mode reply card. */
-export function latestFableUpdate(log: LogEntry[]): LogEntry | undefined {
+/** Agent's newest update still in the log, for the dynamic-mode reply card. */
+export function latestAgentUpdate(log: LogEntry[]): LogEntry | undefined {
   return [...log].reverse().find((entry) => isStateUpdate(entry.event));
 }
 
-/** What the app says after Fable's update: its speech, then its question. */
-export const fableSpeech = (event: StateUpdatedEvent): string =>
+/** What the app says after Agent's update: its speech, then its question. */
+export const agentSpeech = (event: StateUpdatedEvent): string =>
   [event.summary, event.question].filter(Boolean).join(' ');
 
 const seconds = (ms: number | undefined) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
@@ -197,7 +197,7 @@ export function describeMetric(metric: MetricRecord): string {
   const input = (metric.inputTokens ?? 0) + (metric.cacheReadTokens ?? 0);
   const tries = metric.attempts === 1 ? '1 try' : `${metric.attempts ?? 0} tries`;
   return [
-    metric.kind === 'decision' ? 'fable decision' : metric.mode,
+    metric.kind === 'decision' ? 'agent decision' : metric.mode,
     seconds(metric.latencyMs),
     tries,
     `${tokens(input)} in / ${tokens(metric.outputTokens)} out`,
@@ -239,11 +239,11 @@ export const dragHandlers = (onMove: (event: PointerEvent<HTMLElement>) => void)
   },
 });
 
-/** The new-game form for the current game: same players, Fable and rules. */
+/** The new-game form for the current game: same players, Agent and rules. */
 export const formFromState = (state: GameState): NewGameForm => ({
   players: state.players.map((player) => player.name),
-  fable: Math.max(
-    state.players.findIndex((player) => player.isFable),
+  agent: Math.max(
+    state.players.findIndex((player) => player.isAgent),
     0
   ),
   rules: state.rules,
@@ -263,6 +263,6 @@ export function setupProblem(form: NewGameForm): string | null {
 
 export const setupFromForm = (form: NewGameForm): NewGameSetup => ({
   players: form.players.map((name) => name.trim()),
-  fable: form.players[form.fable].trim(),
+  agent: form.players[form.agent].trim(),
   rules: form.rules,
 });

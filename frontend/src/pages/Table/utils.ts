@@ -282,3 +282,24 @@ export const setupFromForm = (form: NewGameForm): NewGameSetup => ({
   agent: form.players[form.agent].trim(),
   rules: form.rules,
 });
+
+export const turnPage = (turn: number, size: number): number => Math.floor((turn - 1) / size);
+
+const turnRows = (container: HTMLElement) => [
+  ...container.querySelectorAll<HTMLElement>('[data-turn]'),
+];
+
+export function topVisibleTurn(container: HTMLElement): number | null {
+  const top = container.getBoundingClientRect().top;
+  const row = turnRows(container).find((el) => el.getBoundingClientRect().bottom > top);
+  return row ? Number(row.dataset.turn) : null;
+}
+
+// No row at or after `turn` (nobody spoke since): scroll to the bottom.
+export function scrollToTurn(container: HTMLElement, turn: number): void {
+  const row = turnRows(container).find((el) => Number(el.dataset.turn) >= turn);
+  const offset = row && row.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  container.scrollTo({
+    top: offset === undefined ? container.scrollHeight : container.scrollTop + offset,
+  });
+}

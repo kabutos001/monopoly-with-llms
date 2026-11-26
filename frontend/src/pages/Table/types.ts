@@ -16,8 +16,10 @@ export interface GameActions {
   undoTo: (eventId: number) => void;
   askAgent: () => void;
   reset: (setup: NewGameSetup) => void;
-  startTalking: () => void;
-  stopTalking: () => void;
+  toggleTalking: () => void;
+  cancelTalking: () => void;
+  setDraft: (draft: string) => void;
+  toggleMic: () => void;
   submitPhrase: (phrase: string) => void;
   toggleBanter: () => void;
   switchMode: (mode: GameMode) => void;
@@ -38,8 +40,9 @@ export interface TableState {
   proposal: Proposal | null;
   transcript: string | null;
   status: Status;
-  /** Push-to-talk is held. Separate from status: you may talk over a readback. */
+  /** The mic is recording. Separate from status: you may talk over a readback. */
   talking: boolean;
+  draft: string;
   error: string | null;
   banterOn: boolean;
 }
@@ -52,7 +55,8 @@ export type TableAction =
   | { type: 'STATUS_SET'; status: Status }
   | { type: 'TALKING_SET'; talking: boolean }
   | { type: 'ERROR_SET'; error: string | null }
-  | { type: 'BANTER_TOGGLED' };
+  | { type: 'BANTER_TOGGLED' }
+  | { type: 'DRAFT_SET'; draft: string };
 
 export interface OwnedProperty {
   square: number;
@@ -99,3 +103,20 @@ export interface Layout {
   right: number;
   top: number;
 }
+
+export interface TurnPageControls {
+  page: number;
+  last: number;
+  fromTurn: number;
+  toTurn: number;
+  older: () => void;
+  newer: () => void;
+}
+
+export interface TurnPages<T> extends TurnPageControls {
+  items: T[];
+  focus: { turn: number } | null;
+  show: (turn: number) => void;
+}
+
+export type MicState = 'off' | 'opening' | 'on' | 'denied';

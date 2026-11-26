@@ -10,7 +10,7 @@ interface BanterChapterProperties {
 }
 
 const BanterChapter: FC<BanterChapterProperties> = ({ chapter, players }) => (
-  <section>
+  <section data-turn={chapter.turn}>
     <h3 className="text-stone-400">── turn {chapter.turn} ──</h3>
     <ul>
       {chapter.lines.map((line) => (

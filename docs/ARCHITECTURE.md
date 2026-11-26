@@ -22,7 +22,7 @@ PostgreSQL (host port 5435, 5432 inside Docker) stays in the stack for the templ
 
 ### Data Flow
 
-1. A player holds push-to-talk; the frontend sends the audio to `/api/voice/stt`
+1. A player clicks the mic, speaks and clicks again; the frontend sends the audio to `/api/voice/stt`
 2. The transcript goes to the game API: the parser proposes events (static mode) or the agent updates the books (dynamic mode)
 3. The reducer applies the events, the checker guards invariants, and the events are appended to the log
 4. The frontend shows the new state and speaks the readback through `/api/voice/tts`

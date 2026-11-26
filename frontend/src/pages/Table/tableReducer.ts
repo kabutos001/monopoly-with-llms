@@ -8,6 +8,7 @@ export const INITIAL_TABLE_STATE: TableState = {
   talking: false,
   error: null,
   banterOn: false,
+  draft: '',
 };
 
 export function tableReducer(state: TableState, action: TableAction): TableState {
@@ -29,5 +30,7 @@ export function tableReducer(state: TableState, action: TableAction): TableState
       return { ...state, error: action.error };
     case 'BANTER_TOGGLED':
       return { ...state, banterOn: !state.banterOn };
+    case 'DRAFT_SET':
+      return { ...state, draft: action.draft };
   }
 }

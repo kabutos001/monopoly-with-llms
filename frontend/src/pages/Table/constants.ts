@@ -51,7 +51,7 @@ export const PHASE_LABEL: Record<TurnPhase, string> = {
 
 export const STATUS_LABEL: Record<Status, string> = {
   loading: 'Loading game…',
-  idle: 'Ready',
+  idle: 'Click the mic to speak',
   transcribing: 'Transcribing…',
   parsing: 'The parser is reading the phrase…',
   thinking: 'The agent is working it out…',
@@ -95,6 +95,11 @@ export const SPOKEN = {
 export const MODE_LABEL: Record<GameMode, string> = {
   static: 'Static',
   dynamic: 'Dynamic',
+};
+
+export const MODE_CAPTION: Record<GameMode, string> = {
+  static: 'The app keeps the books',
+  dynamic: 'The agent keeps the books',
 };
 
 export const MODE_HINT: Record<GameMode, string> = {
@@ -142,3 +147,21 @@ export const RULE_LABEL: Partial<Record<RuleKey, string>> = {
   jailFine: 'Jail fine (€)',
   maxJailTurns: 'Tries to roll out of jail',
 };
+
+export const EVENT_TURNS_PER_PAGE = 50;
+export const BANTER_TURNS_PER_PAGE = 10;
+
+export const PAGER_BUTTON =
+  'px-4 py-1.5 hover:bg-stone-100 hover:text-stone-800 disabled:opacity-30';
+
+export const MIC_LEVEL_INTERVAL_MS = 60;
+// Raise if the waveform bars barely move with your mic.
+export const MIC_LEVEL_GAIN = 1;
+
+export const WAVE_BARS = [
+  'h-[calc(18%_+_min(1,_var(--mic-level,0)_*_0.7)_*_82%)]',
+  'h-[calc(18%_+_min(1,_var(--mic-level,0)_*_1.1)_*_82%)]',
+  'h-[calc(18%_+_min(1,_var(--mic-level,0)_*_1.5)_*_82%)]',
+  'h-[calc(18%_+_min(1,_var(--mic-level,0)_*_1.1)_*_82%)]',
+  'h-[calc(18%_+_min(1,_var(--mic-level,0)_*_0.7)_*_82%)]',
+];

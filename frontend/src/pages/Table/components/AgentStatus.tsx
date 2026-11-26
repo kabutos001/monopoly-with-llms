@@ -14,7 +14,7 @@ interface AgentStatusProperties {
 
 function label(mode: GameMode, thinking: boolean, decision: string | null): string {
   if (thinking) return 'The agent is thinking…';
-  if (mode === 'dynamic') return 'The agent keeps the books';
+  if (mode === 'dynamic') return 'The agent is ready';
   return decision ? 'Waiting for the agent' : 'The agent waits for its turn';
 }
 

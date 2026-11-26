@@ -4,13 +4,17 @@ import EventLog from './components/EventLog';
 import JunctionHandle from './components/JunctionHandle';
 import PlayersPanel from './components/PlayersPanel';
 import TurnConsole from './components/TurnConsole';
+import { BANTER_TURNS_PER_PAGE } from './constants';
 import { useGameState } from './useGameState';
 import { useLayout } from './useLayout';
+import { useTurnPages } from './useTurnPages';
 
 const Table = () => {
-  const { table, actions } = useGameState();
+  const { table, mic, actions } = useGameState();
   const { layout, setLeft, setRight, setTop } = useLayout();
   const { game } = table;
+  // Lives here so the event log can jump the banter to a turn.
+  const banterPages = useTurnPages(game?.banter ?? [], BANTER_TURNS_PER_PAGE);
 
   if (!game) {
     return (
@@ -32,7 +36,7 @@ const Table = () => {
     >
       <PlayersPanel state={game.state} />
       <Divider axis="x" onDrag={setLeft} />
-      <TurnConsole game={game} table={table} actions={actions} />
+      <TurnConsole game={game} table={table} mic={mic} actions={actions} />
       <Divider axis="x" onDrag={setRight}>
         <JunctionHandle
           top={layout.top}
@@ -48,9 +52,14 @@ const Table = () => {
           gridTemplateRows: `minmax(0, ${layout.top}fr) auto minmax(0, ${100 - layout.top}fr)`,
         }}
       >
-        <EventLog log={game.log} players={game.state.players} onUndoTo={actions.undoTo} />
+        <EventLog
+          log={game.log}
+          players={game.state.players}
+          onUndoTo={actions.undoTo}
+          onShowBanter={banterPages.show}
+        />
         <Divider axis="y" onDrag={setTop} />
-        <BanterLog banter={game.banter} players={game.state.players} />
+        <BanterLog pages={banterPages} players={game.state.players} />
       </div>
     </main>
   );

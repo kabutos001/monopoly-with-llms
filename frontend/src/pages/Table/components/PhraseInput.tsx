@@ -1,26 +1,26 @@
-import { type FC, type FormEvent, useState } from 'react';
+import type { FC, FormEvent } from 'react';
 
 interface PhraseInputProperties {
+  value: string;
   disabled: boolean;
+  onChange: (value: string) => void;
   onSubmit: (phrase: string) => void;
 }
 
-const PhraseInput: FC<PhraseInputProperties> = ({ disabled, onSubmit }) => {
-  const [phrase, setPhrase] = useState('');
-
+const PhraseInput: FC<PhraseInputProperties> = ({ value, disabled, onChange, onSubmit }) => {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const trimmed = phrase.trim();
+    const trimmed = value.trim();
     if (!trimmed || disabled) return;
     onSubmit(trimmed);
-    setPhrase('');
+    onChange('');
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full max-w-xl gap-2">
       <input
-        value={phrase}
-        onChange={(event) => setPhrase(event.target.value)}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
         placeholder="…or type a phrase, e.g. “Alice hat eine Sieben gewürfelt”"
         aria-label="Game input phrase"
         className="flex-1 rounded-md border border-stone-300 px-3 py-2 hover:border-stone-400 focus:border-stone-900 focus:outline-none"

@@ -16,18 +16,21 @@ import type { GameMode, GameSnapshot, NewGameSetup } from '../../types/game';
 import { micError, speak, startRecording, stopSpeaking, unlockAudio } from './audio';
 import { SPOKEN } from './constants';
 import { INITIAL_TABLE_STATE, tableReducer } from './tableReducer';
-import type { GameActions, Status, TableState } from './types';
+import type { GameActions, MicState, Status, TableState } from './types';
 import { useBanterMic } from './useBanterMic';
+import { useMic } from './useMic';
 import { describeEntry, isAgentReply, isStateUpdate, proposalSpeech, voiceCommand } from './utils';
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The table's game state from the backend, plus the voice flow for both modes. */
-export function useGameState(): { table: TableState; actions: GameActions } {
+export function useGameState(): { table: TableState; mic: MicState; actions: GameActions } {
   const [table, dispatch] = useReducer(tableReducer, INITIAL_TABLE_STATE);
   const latest = useRef(table);
   const stopRecording = useRef<(() => void) | null>(null);
-  const holding = useRef(false);
+  const recording = useRef(false);
+  const cancelled = useRef(false);
+  const { mic, toggleMic } = useMic();
   // Phrases are handled one at a time, in the order they were spoken.
   const queue = useRef<Promise<void>>(Promise.resolve());
 
@@ -42,7 +45,8 @@ export function useGameState(): { table: TableState; actions: GameActions } {
       .finally(() => dispatch({ type: 'STATUS_SET', status: 'idle' }));
   }, []);
 
-  useBanterMic(table.banterOn && !table.talking && table.status === 'idle', (audio) => {
+  const banterActive = table.banterOn && mic === 'on' && !table.talking && table.status === 'idle';
+  useBanterMic(banterActive, (audio) => {
     addBanter(audio)
       .then(({ lines }) => dispatch({ type: 'BANTER_ADDED', lines }))
       .catch((error) => console.warn('Banter transcription failed', error));
@@ -157,7 +161,18 @@ export function useGameState(): { table: TableState; actions: GameActions } {
     return latest.current.game?.state.mode === 'dynamic' ? tellAgent(text) : propose(text);
   }
 
+  async function fillDraft(audio: Blob) {
+    try {
+      const text = await transcribe(audio);
+      const draft = `${latest.current.draft} ${text}`.trim();
+      dispatch({ type: 'DRAFT_SET', draft });
+    } catch (error) {
+      dispatch({ type: 'ERROR_SET', error: errorMessage(error) });
+    }
+  }
+
   function handleRecording(audio: Blob) {
+    if (cancelled.current) return void fillDraft(audio);
     const text = transcribe(audio); // starts now, even while earlier phrases are queued
     text.catch(() => undefined); // handled when its turn comes
     run(async () => {
@@ -169,32 +184,44 @@ export function useGameState(): { table: TableState; actions: GameActions } {
   }
 
   async function startTalking() {
-    if (holding.current || latest.current.status === 'loading') return;
-    holding.current = true;
+    if (latest.current.status === 'loading') return;
+    recording.current = true;
+    cancelled.current = false;
     stopSpeaking();
     unlockAudio();
     dispatch({ type: 'TALKING_SET', talking: true });
     try {
       const stop = await startRecording(handleRecording);
-      if (holding.current) stopRecording.current = stop;
-      else stop(); // released before the mic opened
+      if (recording.current) stopRecording.current = stop;
+      else stop(); // clicked again before the mic opened
     } catch (error) {
-      holding.current = false;
+      recording.current = false;
       dispatch({ type: 'TALKING_SET', talking: false });
       dispatch({ type: 'ERROR_SET', error: micError(error) });
     }
   }
 
   function stopTalking() {
-    if (!holding.current) return;
-    holding.current = false;
+    recording.current = false;
     dispatch({ type: 'TALKING_SET', talking: false });
     stopRecording.current?.();
     stopRecording.current = null;
   }
 
+  function toggleTalking() {
+    if (recording.current) stopTalking();
+    else void startTalking();
+  }
+
+  function cancelTalking() {
+    if (!recording.current) return;
+    cancelled.current = true;
+    stopTalking();
+  }
+
   return {
     table,
+    mic,
     actions: {
       confirm: () => run(confirm),
       reject: () => run(reject),
@@ -203,8 +230,10 @@ export function useGameState(): { table: TableState; actions: GameActions } {
       askAgent: () => run(letAgentDecide),
       reset: (setup) => run(() => reset(setup)),
       submitPhrase: (text) => run(() => handlePhrase(text)),
-      startTalking: () => void startTalking(),
-      stopTalking,
+      toggleTalking,
+      cancelTalking,
+      setDraft: (draft) => dispatch({ type: 'DRAFT_SET', draft }),
+      toggleMic,
       toggleBanter: () => dispatch({ type: 'BANTER_TOGGLED' }),
       switchMode: (mode) => run(() => changeMode(mode)),
     },

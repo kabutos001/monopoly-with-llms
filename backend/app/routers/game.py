@@ -69,7 +69,7 @@ class ResetRequest(CamelModel):
 class PhraseRequest(CamelModel):
     """A phrase spoken (or typed) while the button was held."""
 
-    text: str = Field(min_length=1, max_length=500)
+    text: str = Field(min_length=1, max_length=2000)
 
 
 class UndoRequest(CamelModel):

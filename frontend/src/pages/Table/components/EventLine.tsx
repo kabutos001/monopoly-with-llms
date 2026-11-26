@@ -26,6 +26,7 @@ const EventLine: FC<EventLineProperties> = ({ entry, players, onUndoTo }) => {
 
   return (
     <li
+      data-turn={entry.turn}
       className="group relative -mx-1 rounded px-1 hover:bg-stone-100"
       title={`${event.type} · turn ${entry.turn} · ${event.timestamp}`}
     >
